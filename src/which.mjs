@@ -10,8 +10,43 @@
  *
  * 顺带一提：这正是很多「在 Windows 上跑不通、在 Linux 上好好的」脚本的病根。
  */
-import { existsSync } from 'node:fs';
-import { join, isAbsolute } from 'node:path';
+import { existsSync, readdirSync } from 'node:fs';
+import { join, isAbsolute, dirname } from 'node:path';
+import { homedir } from 'node:os';
+
+/**
+ * 除 PATH 之外还值得找的地方。
+ *
+ * 为什么要额外找：nvm-windows 切换 node 版本时，会把旧版本全局目录里的 shim
+ * 重命名成 xxx.exe.nvm-retired-<hash>，同时把 npm 全局前缀指向新版本目录。
+ * 结果就是「明明装过，命令却凭空消失」——PATH 里确实没有它。
+ * 这时候 node 自己的目录、以及几个约定俗成的全局 bin 目录仍可能有货。
+ */
+export function fallbackDirs(env = process.env) {
+  const home = homedir();
+  const dirs = [];
+  // node 可执行文件所在目录（npm 全局前缀通常就是它）
+  try {
+    dirs.push(dirname(process.execPath));
+  } catch {
+    /* ignore */
+  }
+  dirs.push(
+    join(home, '.npm-global', 'bin'),
+    join(home, '.local', 'bin'),
+    join(home, 'bin'),
+    join(home, 'AppData', 'Roaming', 'npm'),
+    join(home, 'AppData', 'Roaming', 'nodejs', 'bin')
+  );
+  return [...new Set(dirs)];
+}
+
+/** 列出所有会被搜索的目录，doctor 里展示出来便于排查。 */
+export function searchDirs(env = process.env) {
+  const isWin = process.platform === 'win32';
+  const fromPath = (env.PATH || '').split(isWin ? ';' : ':').filter(Boolean);
+  return [...new Set([...fromPath, ...fallbackDirs(env)])];
+}
 
 export function resolveExecutable(bin, env = process.env) {
   if (!bin) return null;
@@ -25,9 +60,8 @@ export function resolveExecutable(bin, env = process.env) {
   const exts = isWin
     ? (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').map((e) => e.trim()).filter(Boolean)
     : [''];
-  const dirs = (env.PATH || '').split(isWin ? ';' : ':').filter(Boolean);
 
-  for (const d of dirs) {
+  for (const d of searchDirs(env)) {
     for (const ext of exts) {
       const p = join(d, bin + ext);
       try {
@@ -36,6 +70,34 @@ export function resolveExecutable(bin, env = process.env) {
         /* 路径非法或无权限，跳过 */
       }
     }
+  }
+  return null;
+}
+
+/**
+ * 找 nvm 退役的 shim：claude.exe.nvm-retired-xxxx 之类。
+ * 找到就能给用户一句人话诊断：「不是没装，是 node 版本切换时被 nvm 改名了」。
+ */
+export function findRetiredShim(bin, env = process.env, dirsOverride = null) {
+  if (!bin) return null;
+  // 退役的 shim 往往留在「旧的全局 bin 目录」里，而那个目录可能只在 PATH 中，
+  // 所以 PATH 也要一起搜。
+  const isWin = process.platform === 'win32';
+  const fromPath = (env.PATH || '').split(isWin ? ';' : ':').filter(Boolean);
+  const dirs = dirsOverride || [
+    ...new Set([...fromPath, dirname(process.execPath), ...fallbackDirs(env)]),
+  ];
+  for (const d of [...new Set(dirs)]) {
+    let entries;
+    try {
+      entries = readdirSync(d);
+    } catch {
+      continue;
+    }
+    const hit = entries.find(
+      (f) => f.startsWith(`${bin}.`) && f.includes('.nvm-retired-')
+    );
+    if (hit) return join(d, hit);
   }
   return null;
 }

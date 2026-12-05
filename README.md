@@ -149,7 +149,25 @@ mmr config set prompt "你的提示词"     # 续跑时喂给 agent 的话
 > 会被解析成 `E:` + 换行 + `vm...`，导致路径失效。两种正确写法：
 > 用正斜杠 `E:/nvm/nodejs/node.exe`，或把反斜杠写成两个 `E:\\nvm\\nodejs\\node.exe`。
 
-## 已知限制
+## Windows / nvm 用户注意
+
+这几个坑我都踩过并写进代码里了，但你也该知道原因：
+
+1. **`.cmd` shim 不会自动执行**。Windows 的 `CreateProcess` 只找「名字 + .exe」，不做 PATHEXT 解析，
+   直接 `spawn('claude')` 会 ENOENT；npm 11 改用 `.exe` launcher 后又不一样。`mmr` 自己解析 PATHEXT，
+   并对 `.cmd`/`.bat` 走 `cmd.exe /d /s /c ""路径" 参数"` 的双层引号形式。
+2. **nvm 切 node 版本会让全局 CLI 凭空消失**。nvm-windows 会把旧 shim 重命名成
+   `claude.exe.nvm-retired-<hash>`，同时把 npm 全局前缀指向新版本目录——
+   于是「明明装过，命令却不见了」。`mmr doctor` 会直接告诉你这件事并给出修复命令。
+3. **`mmr` 不会只依赖 PATH**。除了 PATH，还会搜 node 自己的目录、`~/.npm-global/bin`、
+   `~/.local/bin`、`~/AppData/Roaming/npm` 等常见全局 bin 位置；实在找不到就用
+   `agentBin` 配绝对路径。
+4. **npm 11 默认不跑 postinstall**。装 `@anthropic-ai/claude-code` 时会警告
+   `install-scripts not yet covered by allowScripts`；需要的话执行
+   `npm install -g --allow-scripts=@anthropic-ai/claude-code`。
+5. **JSON 里的 Windows 路径**要转义反斜杠（见上文配置章节）。
+
+
 
 诚实列出来，免得你踩坑：
 

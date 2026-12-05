@@ -13,7 +13,7 @@ import { computeResetAt, formatDuration, sleep } from './reset.mjs';
 import { probeQuota } from './probe.mjs';
 import { log } from './logger.mjs';
 import { updateState } from './state.mjs';
-import { resolveExecutable, buildSpawn } from './which.mjs';
+import { resolveExecutable, buildSpawn, findRetiredShim } from './which.mjs';
 
 const TAIL_LIMIT = 64 * 1024; // 只保留末尾 64KB 用于分类，够用且不占内存
 
@@ -141,7 +141,15 @@ export async function runLoop({
       // 启动失败最常见的原因是可执行文件不在 PATH，或者路径写错了。
       log.error(`agent 启动失败: ${result.spawnError}`);
       log.error(`  可执行文件: ${agent.bin}`);
-      log.error(`  确认它在 PATH 里，或用配置项 agentBin 指定绝对路径（mmr doctor 可自查）。`);
+      const retired = findRetiredShim(agent.bin);
+      if (retired) {
+        // nvm 切 node 版本时会把旧 shim 改名，这就是「命令凭空消失」的真正原因。
+        log.error(`  找到 nvm 退役的同款 shim: ${retired}`);
+        log.error(`  说明 node 版本切换过，${agent.bin} 没有装到当前版本。`);
+        log.error(`  修复: npm i -g @anthropic-ai/claude-code   （或用 agentBin 指定绝对路径）`);
+      } else {
+        log.error(`  确认它在 PATH 里，或用配置项 agentBin 指定绝对路径（mmr doctor 可自查）。`);
+      }
       return { status: 'spawn-error', error: result.spawnError };
     }
 

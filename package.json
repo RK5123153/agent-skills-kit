@@ -1,6 +1,6 @@
 {
   "name": "mmr",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Agent 额度耗尽自动续跑：识别额度错误 → 等待窗口重置 → 恢复同一会话",
   "type": "module",
   "bin": {

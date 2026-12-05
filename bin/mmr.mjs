@@ -20,7 +20,7 @@ import { loadState } from '../src/state.mjs';
 import { getAgent, findLatestSessionId, claudeProjectsDir } from '../src/agents.mjs';
 import { runLoop } from '../src/runner.mjs';
 import { classify } from '../src/detect.mjs';
-import { resolveExecutable } from '../src/which.mjs';
+import { resolveExecutable, findRetiredShim, searchDirs } from '../src/which.mjs';
 import { log, setLevel } from '../src/logger.mjs';
 
 const OPTIONS = {
@@ -97,6 +97,14 @@ async function cmdDoctor(config) {
   process.stdout.write(`agent         : ${agent.id} (${agent.name})\n`);
   const binPath = which(agent.bin);
   process.stdout.write(`agent 可执行  : ${binPath ? '✔ ' + binPath : '✘ 没找到 ' + agent.bin}\n`);
+  if (!binPath) {
+    const retired = findRetiredShim(agent.bin);
+    if (retired) {
+      process.stdout.write(`  ⚠ 找到 nvm 退役的同款 shim: ${retired}\n`);
+      process.stdout.write(`    说明 node 版本切换过，${agent.bin} 没装到当前版本。\n`);
+      process.stdout.write(`    修复: npm i -g @anthropic-ai/claude-code\n`);
+    }
+  }
   process.stdout.write(`额度窗口      : ${config.windowMinutes} 分钟（缓冲 ${config.bufferMinutes} 分钟）\n`);
   process.stdout.write(`单次等待上限  : ${config.maxWaitMinutes} 分钟\n`);
   process.stdout.write(`额度探测器    : ${config.quotaProbe ? '已配置' : '未配置（用本地滚动窗口推算）'}\n`);
@@ -112,6 +120,11 @@ async function cmdDoctor(config) {
   const state = loadState();
   process.stdout.write(`上次成功      : ${state.lastSuccessAt ? new Date(state.lastSuccessAt).toLocaleString() : '无'}\n`);
   process.stdout.write(`累计轮次      : ${state.totalRuns} 轮，等待 ${state.totalWaits} 次\n`);
+  if (!binPath) {
+    process.stdout.write(`\n已搜索的目录（找不到时逐个排查）:\n`);
+    for (const d of searchDirs().slice(0, 12)) process.stdout.write(`  ${d}\n`);
+    process.stdout.write(`  … 共 ${searchDirs().length} 个\n`);
+  }
   process.stdout.write('\n提示: mmr --dry-run 可以先看看将要执行什么命令。\n');
 }
 
