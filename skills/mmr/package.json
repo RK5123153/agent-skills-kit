@@ -1,0 +1,31 @@
+{
+  "name": "mmr",
+  "version": "0.2.0",
+  "description": "Agent 额度耗尽自动续跑：识别额度错误 → 等待窗口重置 → 恢复同一会话",
+  "type": "module",
+  "bin": {
+    "mmr": "bin/mmr.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "files": [
+    "bin",
+    "src",
+    "SKILL.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "minimax",
+    "claude-code",
+    "quota",
+    "resume",
+    "agent",
+    "rate-limit"
+  ],
+  "license": "MIT"
+}

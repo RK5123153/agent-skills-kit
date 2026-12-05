@@ -1,0 +1,12 @@
+{
+  "name": "mmr",
+  "version": "0.2.0",
+  "category": "Developer Tools / Session Recovery",
+  "description": "Agent 额度耗尽自动续跑：识别额度错误 → 等待窗口重置 → 恢复同一会话，避免用 sleep 硬扛。",
+  "compat": [
+    "claude-code",
+    "cursor",
+    "codex-cli",
+    "opencode"
+  ]
+}

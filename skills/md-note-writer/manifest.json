@@ -1,0 +1,12 @@
+{
+  "name": "md-note-writer",
+  "version": "1.0.0",
+  "category": "Writing / Markdown Notes",
+  "description": "Produce Chinese Markdown study notes, teaching docs, tutorials, deployment notes and cheat sheets. Routes to five note types (principle / tutorial / deploy / reference / concept), each with its own prompt and section skeleton, and enforces one house style: Chinese-numeral chapters, X.Y subsections, explicit anchor jumps, formal Chinese prose, Mermaid/SVG diagrams, GFM table column checks and a pre-delivery self-check script.",
+  "compat": [
+    "claude-code",
+    "cursor",
+    "codex-cli",
+    "opencode"
+  ]
+}

@@ -9,7 +9,7 @@ description: 当 Claude Code 因额度耗尽（MiniMax 5 小时窗口、429 insu
 
 Claude Code 跑着跑着被额度打断，典型报错：
 
-```
+```text
 API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"insufficient balance"}}
 当前套餐额度不足，请稍后再试
 usage limit reached

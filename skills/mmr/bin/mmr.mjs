@@ -105,7 +105,7 @@ function cmdSetup(config) {
   }
 
   // 装 skill（Claude Code 会自动发现 ~/.claude/skills 下的技能）
-  const skillSrc = join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'mmr', 'SKILL.md');
+  const skillSrc = join(dirname(fileURLToPath(import.meta.url)), '..', 'SKILL.md');
   if (existsSync(skillSrc)) {
     const skillDir = join(homedir(), '.claude', 'skills', 'mmr');
     try {

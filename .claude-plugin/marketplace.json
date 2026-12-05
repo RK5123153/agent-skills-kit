@@ -1,0 +1,30 @@
+{
+  "name": "agent-skills-kit",
+  "owner": {
+    "name": "RK5123153"
+  },
+  "metadata": {
+    "description": "面向 Claude Code 的 agent 技能集：额度耗尽自动续跑（mmr）+ 中文 Markdown 笔记制作（md-note-writer）。",
+    "version": "0.3.0"
+  },
+  "plugins": [
+    {
+      "name": "mmr",
+      "description": "Agent 额度耗尽自动续跑：识别额度错误 → 等待窗口重置 → 恢复同一会话。",
+      "source": "./skills/mmr",
+      "strict": false,
+      "skills": [
+        "./"
+      ]
+    },
+    {
+      "name": "md-note-writer",
+      "description": "制作中文 Markdown 学习笔记、教学文档、教程、部署笔记与速查表，按五种笔记类型分流并统一写作规范与交付前自检。",
+      "source": "./skills/md-note-writer",
+      "strict": false,
+      "skills": [
+        "./"
+      ]
+    }
+  ]
+}
