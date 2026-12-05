@@ -25,14 +25,55 @@
 ## 安装
 
 ```bash
-npm install -g mmr          # 或：npm i -g .（从源码目录）
+# 从 npm（发布后）
+npm install -g mmr
+
+# 从源码
+git clone <repo-url> && cd minimax-resume && npm install -g .
 ```
 
 要求 Node.js >= 18，无第三方依赖。
 
+### 装完先跑一次 setup
+
+```bash
+mmr setup
+```
+
+它会做三件事：
+
+1. **扫描 Claude Code 的安装位置**——每个人的装法都不一样（npm 全局 / 原生安装器 `~/.claude/local` / 桌面端内置 sidecar / nvm 切过版本留下的旧目录），所以不硬编码路径，而是按优先级扫一遍并列出候选：
+
+   ```
+   扫描 Claude Code 安装位置
+   ─────────────────────────────
+     ● E:\nvm\v26.14.0\claude.CMD
+         来源: PATH
+     ● E:\.nodejs\claude.EXE
+         来源: npm 全局目录 (E:\.nodejs)
+
+   选中: E:\nvm\v26.14.0\claude.CMD（PATH）
+   自检: ✔ 可用 2.1.337 (Claude Code)
+   已写入配置: C:\Users\Administrator\.mmr\config.json
+   已安装 skill: C:\Users\Administrator\.claude\skills\mmr\SKILL.md
+   ```
+
+2. **把选中的绝对路径写进配置**（`~/.mmr/config.json` 的 `agentBin`），之后不再靠 PATH 猜。
+3. **安装 skill** 到 `~/.claude/skills/mmr/SKILL.md`——之后 Claude Code 遇到额度报错自己就知道该用 mmr，不用你手动提醒。
+
+> 不想装 skill 就跳过这步，`mmr resume` 一样能用——skill 只是让 agent 更主动地调用它。
+
+### 自动发现：不装也能用
+
+即使不跑 `setup`，`mmr` 在运行时也会自己发现 Claude 的位置（`~/.claude/local` → PATH → npm 全局目录 → node 同目录 → 桌面端 sidecar）。`setup` 只是把结果固化下来，并顺手装 skill。
+
+
 ## 用法
 
 ```bash
+# 第一次用：扫描 Claude 安装位置 → 写配置 → 装 skill
+mmr setup
+
 # 最常用：恢复当前目录最近的会话，额度耗尽时自动等待并续跑
 mmr resume
 

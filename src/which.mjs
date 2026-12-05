@@ -12,6 +12,7 @@
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { join, isAbsolute, dirname } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 
 /**
@@ -140,4 +141,19 @@ export function buildSpawn(bin, args = [], env = process.env) {
   }
 
   return { command: resolved, args: [...args], windowsVerbatimArguments: false, resolved };
+}
+
+/**
+ * 同步执行一条命令，自动处理 Windows 的 .cmd/.bat 兼容问题。
+ * 统一走这里，免得各处各写一份 spawn 又各踩一遍坑。
+ */
+export function runSync(bin, args = [], opts = {}) {
+  const cmd = buildSpawn(bin, args, opts.env || process.env);
+  return spawnSync(cmd.command, cmd.args, {
+    encoding: 'utf8',
+    timeout: opts.timeout ?? 20000,
+    windowsHide: true,
+    windowsVerbatimArguments: cmd.windowsVerbatimArguments,
+    cwd: opts.cwd,
+  });
 }

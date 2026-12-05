@@ -8,6 +8,7 @@
 import { readdirSync, statSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { discoverClaude } from './discover.mjs';
 
 /**
  * Claude Code（用 ANTHROPIC_BASE_URL 指向 MiniMax / 其他兼容网关时也适用）。
@@ -72,7 +73,18 @@ export function getAgent(config) {
       `未知的 agent: ${config.agent}。可选: ${Object.keys(AGENTS).join(', ')}，或用 agentArgs 自定义。`
     );
   }
-  return { ...a, bin: config.agentBin || a.bin };
+  // 没显式配 agentBin 时自动发现 Claude 的安装位置——每个人的装法都不一样，
+  // 硬编码路径不可移植。发现不到就退回命令名，让后面的报错更具体。
+  let bin = config.agentBin || a.bin;
+  let binSource = config.agentBin ? '配置项 agentBin' : '默认命令名';
+  if (!config.agentBin && a.id === 'claude') {
+    const found = discoverClaude();
+    if (found) {
+      bin = found.path;
+      binSource = found.source;
+    }
+  }
+  return { ...a, bin, binSource };
 }
 
 /**

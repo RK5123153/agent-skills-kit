@@ -10,10 +10,11 @@
  *   mmr config show       查看配置
  */
 import { parseArgs } from 'node:util';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, copyFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { loadConfig, saveConfig, defaultConfigPath, defaultStatePath } from '../src/config.mjs';
 import { loadState } from '../src/state.mjs';
@@ -21,6 +22,7 @@ import { getAgent, findLatestSessionId, claudeProjectsDir } from '../src/agents.
 import { runLoop } from '../src/runner.mjs';
 import { classify } from '../src/detect.mjs';
 import { resolveExecutable, findRetiredShim, searchDirs } from '../src/which.mjs';
+import { discoverCandidates, discoverClaude, verifyClaude } from '../src/discover.mjs';
 import { log, setLevel } from '../src/logger.mjs';
 
 const OPTIONS = {
@@ -43,6 +45,7 @@ function usage() {
   mmr resume [选项]              恢复会话，额度耗尽时自动等待并续跑
   mmr wrap -- <命令> [选项]      包裹任意命令，额度耗尽时等待后重跑
   mmr doctor                     环境体检（依赖、配置、会话定位）
+  mmr setup                      扫描 Claude 安装位置 → 写配置 → 安装 skill
   mmr learn                      看看最近一次失败被怎么判定，并给出补充规则的建议
   mmr config show                查看当前配置
   mmr config set <键> <值>       修改配置并落盘
@@ -65,6 +68,58 @@ resume 选项:
 
 function which(bin) {
   return resolveExecutable(bin);
+}
+
+/**
+ * 一键安装：扫描 Claude 安装位置 → 写配置 → 装 skill。
+ *
+ * 每个人的 Claude 装法都不一样（npm 全局 / 原生安装器 / 桌面端内置），
+ * 所以这里先扫，扫到哪个用哪个，并把结果固化进配置，之后就不用再猜了。
+ */
+function cmdSetup(config) {
+  const cands = discoverCandidates();
+  process.stdout.write('扫描 Claude Code 安装位置\n');
+  process.stdout.write('─────────────────────────────\n');
+  if (cands.length === 0) {
+    process.stdout.write('✘ 没找到 Claude Code。\n');
+    process.stdout.write('  装一个：npm i -g @anthropic-ai/claude-code\n');
+    process.stdout.write('  或者装完后用配置项 agentBin 指定绝对路径。\n');
+  } else {
+    for (const c of cands) {
+      process.stdout.write(`  ${c.kind === 'sidecar' ? '○' : '●'} ${c.path}\n      来源: ${c.source}\n`);
+    }
+  }
+
+  const chosen = discoverClaude();
+  if (chosen) {
+    const v = verifyClaude(chosen.path);
+    process.stdout.write(`\n选中: ${chosen.path}（${chosen.source}）\n`);
+    process.stdout.write(`自检: ${v.ok ? '✔ 可用 ' + v.version : '✘ 跑不起来 ' + (v.error || v.version)}\n`);
+    if (v.ok) {
+      config.agentBin = chosen.path;
+      const cfgPath = saveConfig(config);
+      process.stdout.write(`已写入配置: ${cfgPath}\n`);
+    }
+  } else {
+    process.stdout.write('\n未找到可用的 Claude Code，配置保持不变。\n');
+  }
+
+  // 装 skill（Claude Code 会自动发现 ~/.claude/skills 下的技能）
+  const skillSrc = join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'mmr', 'SKILL.md');
+  if (existsSync(skillSrc)) {
+    const skillDir = join(homedir(), '.claude', 'skills', 'mmr');
+    try {
+      mkdirSync(skillDir, { recursive: true });
+      copyFileSync(skillSrc, join(skillDir, 'SKILL.md'));
+      process.stdout.write(`已安装 skill: ${join(skillDir, 'SKILL.md')}\n`);
+      process.stdout.write('  → 之后 Claude Code 遇到额度报错会自动知道该用 mmr。\n');
+    } catch (err) {
+      process.stdout.write(`skill 安装失败（可手动复制）: ${err.message}\n`);
+      process.stdout.write(`  源文件: ${skillSrc}\n`);
+    }
+  }
+
+  process.stdout.write('\n下一步: mmr doctor 确认状态，mmr resume 开始使用。\n');
 }
 
 function cmdLearn(config) {
@@ -97,6 +152,7 @@ async function cmdDoctor(config) {
   process.stdout.write(`agent         : ${agent.id} (${agent.name})\n`);
   const binPath = which(agent.bin);
   process.stdout.write(`agent 可执行  : ${binPath ? '✔ ' + binPath : '✘ 没找到 ' + agent.bin}\n`);
+  if (agent.binSource) process.stdout.write(`发现来源      : ${agent.binSource}\n`);
   if (!binPath) {
     const retired = findRetiredShim(agent.bin);
     if (retired) {
@@ -268,6 +324,9 @@ async function main() {
     switch (command) {
       case 'doctor':
         await cmdDoctor(config);
+        break;
+      case 'setup':
+        cmdSetup(config);
         break;
       case 'learn':
         cmdLearn(config);
