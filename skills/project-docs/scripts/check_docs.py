@@ -23,11 +23,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import re
 import sys
 from pathlib import Path
 
 SUMMARY_RE = re.compile(r"^<!--\s*summary:\s*(.+?)\s*-->$")
+INDEXED_SUFFIXES = {".md", ".json", ".yaml", ".yml"}
 INDEX_START = "<!-- index:start -->"
 INDEX_END = "<!-- index:end -->"
 GENERATED_BY_RE = re.compile(r"<!--\s*generated-by:\s*(.+?)\s*-->")
@@ -54,7 +56,9 @@ def warn(code: str, message: str) -> None:
 
 def iter_doc_paths(docs_dir: Path) -> list[Path]:
     found: list[Path] = []
-    for path in docs_dir.rglob("*.md"):
+    for path in docs_dir.rglob("*"):
+        if not path.is_file() or path.suffix.lower() not in INDEXED_SUFFIXES:
+            continue
         rel = path.relative_to(docs_dir)
         if rel.name == "README.md" and len(rel.parts) == 1:
             continue
@@ -147,6 +151,15 @@ def check_directory_section(docs_dir: Path, index_text: str) -> None:
 def check_summaries(docs_dir: Path) -> None:
     for path in iter_doc_paths(docs_dir):
         rel = path.relative_to(docs_dir).as_posix()
+        if path.suffix.lower() in {".json", ".yaml", ".yml"}:
+            try:
+                data = json.loads(read_text(path))
+            except (ValueError, TypeError):
+                err("C5", f"文件不是合法 JSON：{rel}")
+                continue
+            if not (isinstance(data, dict) and isinstance(data.get("summary"), str)):
+                err("C5", f"文件缺顶层 summary 字段：{rel}")
+            continue
         head = read_text(path).splitlines()[:5]
         if not any(SUMMARY_RE.match(line.strip()) for line in head):
             err("C5", f"文档第一行缺 <!-- summary: ... -->：{rel}")
@@ -169,7 +182,8 @@ def check_links(docs_dir: Path) -> None:
             if not file_part:
                 continue
             resolved = (path.parent / file_part).resolve()
-            if not resolved.is_file():
+            # 目录链接在 GitHub 上能渲染成文件列表，不算错。
+            if not resolved.is_file() and not resolved.is_dir():
                 err("C6", f"{rel} 里的链接指向不存在的文件：{target}")
                 continue
             if anchor and anchor not in anchors_of(read_text(resolved)):

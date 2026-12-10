@@ -18,11 +18,14 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
 
 SUMMARY_RE = re.compile(r"^<!--\s*summary:\s*(.+?)\s*-->$")
+# 参与索引的文档扩展名。.md 从首行注释读摘要，.json/.yaml 从顶层 summary 字段读。
+INDEXED_SUFFIXES = {".md", ".json", ".yaml", ".yml"}
 INDEX_START = "<!-- index:start -->"
 INDEX_END = "<!-- index:end -->"
 
@@ -32,7 +35,9 @@ HEADER = "| 文件 | 内容 |\n| --- | --- |"
 def iter_doc_paths(docs_dir: Path) -> list[Path]:
     """列出参与索引的文档，按路径排序。"""
     found: list[Path] = []
-    for path in docs_dir.rglob("*.md"):
+    for path in docs_dir.rglob("*"):
+        if not path.is_file() or path.suffix.lower() not in INDEXED_SUFFIXES:
+            continue
         rel = path.relative_to(docs_dir)
         parts = rel.parts
         if rel.name == "README.md" and len(parts) == 1:
@@ -45,12 +50,23 @@ def iter_doc_paths(docs_dir: Path) -> list[Path]:
 
 
 def read_summary(path: Path) -> str:
-    """读文档第一行的 summary 注释；没有则返回空串。"""
+    """读文档的摘要；没有则返回空串。
+
+    - Markdown：首行的 <!-- summary: ... --> 注释
+    - JSON/YAML：顶层的 summary 字段
+    """
     try:
-        head = path.read_text(encoding="utf-8").splitlines()[:5]
+        text = path.read_text(encoding="utf-8")
     except OSError:
         return ""
-    for line in head:
+    if path.suffix.lower() in {".json", ".yaml", ".yml"}:
+        try:
+            data = json.loads(text)
+        except (ValueError, TypeError):
+            return ""
+        summary = data.get("summary") if isinstance(data, dict) else None
+        return summary.strip() if isinstance(summary, str) else ""
+    for line in text.splitlines()[:5]:
         match = SUMMARY_RE.match(line.strip())
         if match:
             return match.group(1).strip()
