@@ -1,0 +1,12 @@
+{
+  "name": "project-docs",
+  "version": "1.1.0",
+  "category": "Documentation / Project Docs",
+  "description": "Establish and maintain a docs/ documentation system for a software project: the root README acts as the storefront, docs/ holds second-level subdirectories (architecture / stack / api / manual, plus optional adr / dev / roadmap), and docs/README.md is the single index that must stay in two-way sync with the files on disk. Core principle: anything that can be generated is generated (API reference, directory tree, dependency list, config table) by deterministic scripts, and hand-written prose only covers what cannot be generated. Ships an index synchronizer and a validator that check index/disk consistency, link reachability, and generated-artifact freshness.",
+  "compat": [
+    "claude-code",
+    "cursor",
+    "codex-cli",
+    "opencode"
+  ]
+}
