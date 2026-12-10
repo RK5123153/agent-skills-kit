@@ -1,8 +1,8 @@
 {
   "name": "mmr",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "category": "Developer Tools / Session Recovery",
-  "description": "Agent 额度耗尽自动续跑：识别额度错误 → 等待窗口重置 → 恢复同一会话，避免用 sleep 硬扛。",
+  "description": "Agent 额度耗尽自动续跑：查 MiniMax 官方额度接口拿到精确的窗口重置时刻 → 等待 → 恢复同一会话，避免用 sleep 硬扛。",
   "compat": [
     "claude-code",
     "cursor",

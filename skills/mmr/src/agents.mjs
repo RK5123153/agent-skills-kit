@@ -5,9 +5,9 @@
  * 之所以做成插件式，是因为不同 CLI 的续跑参数完全不同，
  * 而各家额度策略又都不一样——把这两件事解耦，加一个新 CLI 只需加一个适配器。
  */
-import { readdirSync, statSync, existsSync } from 'node:fs';
+import { readdirSync, statSync, existsSync, openSync, readSync, closeSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
 import { discoverClaude } from './discover.mjs';
 
 /**
@@ -95,43 +95,129 @@ export function encodeProjectDir(cwd) {
   return cwd.replace(/[^a-zA-Z0-9]/g, '-');
 }
 
+export function claudeConfigDir() {
+  return process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
+}
+
 export function claudeProjectsDir() {
-  const base = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
-  return join(base, 'projects');
+  return join(claudeConfigDir(), 'projects');
+}
+
+/**
+ * 从 transcript 末尾读出这个会话的真实元信息。
+ *
+ * 为什么不信文件名：文件名一般是 uuid，但真实 sessionId 写在每一行 JSON 的
+ * sessionId 字段里。读到它才算是「确切的会话 id」——恢复错一个字符，
+ * Claude Code 就会开一个全新会话，之前攒的上下文全部白费。
+ * 同时读出 cwd，能确认这个会话确实属于当前项目。
+ */
+export function readSessionMeta(file) {
+  let fd;
+  try {
+    const size = statSync(file).size;
+    if (!size) return null;
+    fd = openSync(file, 'r');
+    // 只读末尾 16KB：最后一行通常不到 1KB，够找到完整的一行。
+    const len = Math.min(size, 16 * 1024);
+    const buf = Buffer.alloc(len);
+    readSync(fd, buf, 0, len, size - len);
+    const lines = buf.toString('utf8').split('\n').filter(Boolean);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      try {
+        const o = JSON.parse(lines[i]);
+        if (o && typeof o === 'object') {
+          return {
+            sessionId: typeof o.sessionId === 'string' ? o.sessionId : null,
+            cwd: typeof o.cwd === 'string' ? o.cwd : null,
+            timestamp: typeof o.timestamp === 'string' ? o.timestamp : null,
+          };
+        }
+      } catch {
+        // 末尾那行可能被截断了，继续往前找。
+      }
+    }
+  } catch {
+    /* 文件可能刚被清理或没有权限 */
+  } finally {
+    try {
+      if (fd !== undefined) closeSync(fd);
+    } catch {
+      /* ignore */
+    }
+  }
+  return null;
 }
 
 /**
  * 找出某个工作目录下最近的一个会话 id。
  *
- * 为什么要做这个：手工去翻 transcript 文件名很烦，而「刚才那个会话」几乎总是
- * 当前目录最近更新的那个。找不到精确目录时退回到全局最近的一个，并如实告知。
+ * 为什么要一层层往上找：Claude Code 按 cwd 编码分目录，从子目录跑 mmr 时
+ * 精确目录是空的。这时候退到「全局最近一个」很可能恢复的是**别的项目**的会话——
+ * 上下文完全对不上，等几小时醒来跑的是错的活。所以先把祖先目录翻一遍，
+ * 实在找不到才考虑全局（并且要显式点头才用）。
+ *
+ * 排序用 transcript 里最后一条消息的时间戳，而不是文件 mtime：
+ * mtime 会被复制、备份、同步工具改写，时间戳不会。
  */
 export function findLatestSessionId(cwd, { projectsDir = claudeProjectsDir() } = {}) {
   if (!existsSync(projectsDir)) return { sessionId: null, reason: `目录不存在: ${projectsDir}` };
 
-  const exact = join(projectsDir, encodeProjectDir(cwd));
   const candidates = [];
-  const pushNewest = (dir) => {
+  const pushFrom = (dir, scope, scopeDir) => {
     if (!existsSync(dir)) return;
-    for (const f of readdirSync(dir)) {
+    let names;
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return;
+    }
+    for (const f of names) {
       if (!f.endsWith('.jsonl')) continue;
       const full = join(dir, f);
       try {
-        candidates.push({ sessionId: f.replace(/\.jsonl$/, ''), mtime: statSync(full).mtimeMs, path: full });
+        const st = statSync(full);
+        if (!st.isFile() || !st.size) continue; // 空会话不算
+        const meta = readSessionMeta(full);
+        const ts = meta?.timestamp ? Date.parse(meta.timestamp) : NaN;
+        candidates.push({
+          sessionId: meta?.sessionId || f.replace(/\.jsonl$/, ''),
+          cwd: meta?.cwd || null,
+          mtime: st.mtimeMs,
+          timestamp: Number.isFinite(ts) ? ts : st.mtimeMs,
+          path: full,
+          scope,
+          scopeDir,
+        });
       } catch {
         /* 文件可能刚被清理，忽略 */
       }
     }
   };
 
-  pushNewest(exact);
-  let scope = 'exact';
+  // 先当前目录，再逐级祖先目录。
+  const chain = [];
+  let cur = resolve(cwd);
+  for (;;) {
+    chain.push(cur);
+    const parent = dirname(cur);
+    if (!parent || parent === cur) break;
+    cur = parent;
+  }
+  chain.forEach((dir, i) => {
+    pushFrom(join(projectsDir, encodeProjectDir(dir)), i === 0 ? 'exact' : 'ancestor', dir);
+  });
+
   if (candidates.length === 0) {
-    scope = 'global';
-    for (const d of readdirSync(projectsDir)) {
+    let dirs;
+    try {
+      dirs = readdirSync(projectsDir);
+    } catch {
+      return { sessionId: null, reason: '会话目录读不出来' };
+    }
+    for (const d of dirs) {
       const full = join(projectsDir, d);
       try {
-        if (statSync(full).isDirectory()) pushNewest(full);
+        if (statSync(full).isDirectory()) pushFrom(full, 'global', d);
       } catch {
         /* ignore */
       }
@@ -139,6 +225,14 @@ export function findLatestSessionId(cwd, { projectsDir = claudeProjectsDir() } =
   }
   if (candidates.length === 0) return { sessionId: null, reason: '没有找到任何会话记录' };
 
-  candidates.sort((a, b) => b.mtime - a.mtime);
-  return { sessionId: candidates[0].sessionId, scope, path: candidates[0].path };
+  candidates.sort((a, b) => b.timestamp - a.timestamp);
+  const best = candidates[0];
+  return {
+    sessionId: best.sessionId,
+    scope: best.scope,
+    scopeDir: best.scopeDir,
+    path: best.path,
+    cwd: best.cwd,
+    timestamp: best.timestamp,
+  };
 }

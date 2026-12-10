@@ -76,3 +76,63 @@ test('本目录没有会话时退回全局最近的一个', () => {
   assert.equal(found.sessionId, 'cccccccc-1111-2222-3333-444444444444');
   assert.equal(found.scope, 'global');
 });
+
+test('从上级目录里能找到会话，而不是直接退到全局', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mmr-test-'));
+  const parent = 'F:\\proj';
+  const dir = join(root, encodeProjectDir(parent));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'dddddddd-1111-2222-3333-444444444444.jsonl'), '{}');
+
+  // 子目录自己没有会话，但父目录有 → 应该命中 ancestor，而不是 global。
+  const found = findLatestSessionId('F:\\proj\\sub\\deep', { projectsDir: root });
+  assert.equal(found.sessionId, 'dddddddd-1111-2222-3333-444444444444');
+  assert.equal(found.scope, 'ancestor');
+});
+
+test('会话 id 取自 transcript 里的真实 sessionId，不是文件名', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mmr-test-'));
+  const cwd = 'F:\\proj\\real-id';
+  const dir = join(root, encodeProjectDir(cwd));
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, 'file-name-differs.jsonl');
+  writeFileSync(
+    file,
+    JSON.stringify({ sessionId: 'the-real-session-id', cwd, timestamp: new Date().toISOString() }) + '\n'
+  );
+
+  const found = findLatestSessionId(cwd, { projectsDir: root });
+  assert.equal(found.sessionId, 'the-real-session-id');
+  assert.equal(found.cwd, cwd);
+});
+
+test('按 transcript 最后一条消息的时间排序，而不是文件 mtime', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mmr-test-'));
+  const cwd = 'F:\\proj\\order';
+  const dir = join(root, encodeProjectDir(cwd));
+  mkdirSync(dir, { recursive: true });
+
+  const write = (name, ts) =>
+    writeFileSync(
+      join(dir, name),
+      JSON.stringify({ sessionId: name.replace('.jsonl', ''), cwd, timestamp: ts }) + '\n'
+    );
+
+  // 文件名看起来「更晚」，但 transcript 里的时间更早——mtime 会被备份/同步改写，时间戳不会。
+  write('aaa.jsonl', new Date(Date.now() - 60000).toISOString());
+  write('zzz.jsonl', new Date(Date.now() - 120000).toISOString());
+
+  const found = findLatestSessionId(cwd, { projectsDir: root });
+  assert.equal(found.sessionId, 'aaa');
+});
+
+test('空 transcript 不算一个会话', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mmr-test-'));
+  const cwd = 'F:\\proj\\empty';
+  const dir = join(root, encodeProjectDir(cwd));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'empty.jsonl'), '');
+
+  const found = findLatestSessionId(cwd, { projectsDir: root });
+  assert.equal(found.sessionId, null);
+});

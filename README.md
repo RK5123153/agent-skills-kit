@@ -24,7 +24,7 @@ Highlights:
 - **Interrupt-safe** — `Ctrl+C` aborts a pending wait without losing the session; re-running picks up where it stopped.
 - **Runs without installing the skill** — `mmr resume` works on its own; the skill only makes the agent proactive about using it.
 
-Links: [README](./skills/mmr/README.md) · [SKILL.md](./skills/mmr/SKILL.md) · Download v0.2.0 .zip https://github.com/RK5123153/agent-skills-kit/releases/download/mmr-v0.2.0/mmr-0.2.0.zip
+Links: [README](./skills/mmr/README.md) · [SKILL.md](./skills/mmr/SKILL.md) · Download v0.2.1 .zip https://github.com/RK5123153/agent-skills-kit/releases/download/mmr-v0.2.1/mmr-0.2.1.zip
 
 ### md-note-writer
 

@@ -58,7 +58,8 @@ agent-skills-kit/
 
 - **技能版本号唯一来源是 `skills/<技能名>/manifest.json` 的 `version` 字段**，仓库里不另设一份。
 - 带 `package.json` 的技能（`mmr`）**必须与 npm 包版本一致**；`release.py` 每次打包前会核对，不一致直接报错。
-- 改了 `manifest.json` 的版本后，同步更新 `.claude-plugin/marketplace.json` 的 `metadata.version`。
+- `.claude-plugin/marketplace.json` 的 `metadata.version` 是**仓库级**版本，与技能版本相互独立；
+  想让整包也跟上一版发布时再 bump 它（发单个技能版本不必动）。
 - 发布 tag 格式 `<技能名>-v<版本>`，例如 `md-note-writer-v1.0.0`。
 - 破坏性改动（改了 frontmatter 字段语义、删了 `references/` 里的文件）走大版本号。
 
@@ -76,11 +77,22 @@ sha256sum -c dist/md-note-writer-1.0.0.zip.sha256
 unzip -l dist/md-note-writer-1.0.0.zip
 ```
 
-`release.py` 的三个保证：
+**同一个版本号不会被打第二次。** 目标 zip 已经存在时脚本会拒绝打包并以非零码退出——同版本号
+原地重打会改变字节，等于篡改已发布的不可变产物（下载链接早就钉在 `<技能名>-v<版本>` 这个 tag 上了）。
+正确做法是**先 bump 版本号再打包**；确实要原地重建同一个版本，才加 `--force`：
+
+```bash
+python scripts/release.py --skill mmr --force   # 明知会覆盖才用
+```
+
+`release.py` 的四个保证：
 
 - **版本单一来源** —— 从 `manifest.json` 读取，并核对 npm 包版本，不接受手工传入的第二个版本号。
 - **可复现字节** —— zip 内文件按路径排序写入，时间戳固定为 1980-01-01，不写本机绝对路径。同一份内容重复打包得到同样的哈希。
-- **不可变链接** —— 根 README 用 `<!-- download:<技能名> -->`、技能 README 用 `<!-- download-link -->` 标记，由脚本自动改写成带 tag 的固定地址，重复执行不产生差异。
+- **不可变链接** —— 根 README 用 `<!-- download:<技能名> -->`、技能 README 用 `<!-- download-link -->` 标记，
+  由脚本自动改写成带 tag 的固定地址。标记是一次性的（发布一次就被真实链接替换掉了），
+  所以脚本还会用正则把**已经写死的旧版链接连同旁边的版本号**一起换成新的——标记没了也能自动刷新，重复执行不产生差异。
+- **不覆盖已发布产物** —— 同版本号的 zip 已存在就拒绝打包，除非显式 `--force`。
 
 npm 包单独发布（在 `skills/mmr/` 目录下）：
 
@@ -107,6 +119,7 @@ python skills/md-note-writer/scripts/check_note.py $(find . -name "*.md" -not -p
 | 改了技能但 agent 没生效 | 技能列表在会话启动时确定 | 重启 agent |
 | `sync_skill.py --install` 报「已是最新」但内容不对 | 安装目录里有手工改动 | 先 `--status` 看差异，再 `--install` 覆盖 |
 | `release.py` 报版本不一致 | `manifest.json` 与 `package.json` 的 version 不同步 | 把两边改成同一个值 |
+| `release.py` 拒绝打包「目标产物已存在」 | 同版本号的 zip 已经打过包了 | 先 bump `manifest.json`（带 `package.json` 的技能一起改）再重新打包；确实要原地重建才加 `--force` |
 | `release.py` 生成的哈希每次都变 | 有文件被临时改动 | 确认工作区干净后重跑；脚本已固定时间戳与排序，不应出现这种情况 |
 | `check_note.py` 报 `SEC-NUM` 误判 | 文档没用 X.Y 编号却混用了 | 脚本只在文档确实采用 X.Y 编号时才校验；用 `Phase N` 写法的文档不受影响 |
 | zip 解压后目录结构不对 | 归档内统一是 `<技能名>/` 前缀 | 解压到目标父目录即可 |

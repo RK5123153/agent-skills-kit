@@ -6,6 +6,7 @@
     python scripts/release.py                # 打所有技能
     python scripts/release.py --skill mmr    # 只打某一个
     python scripts/release.py --check        # 只校验，不产出
+    python scripts/release.py --force        # 允许覆盖同版本号的既有产物（默认拒绝）
 
 产物:
     dist/<技能名>-<版本>.zip
@@ -18,6 +19,10 @@
     - 校验和用 sha256sum 兼容格式（`<哈希>  <文件名>`），可直接 `sha256sum -c` 校验。
     - 下载链接用固定标记改写：根 README 用 `<!-- download:<技能名> -->`，技能自己的 README 用
       `<!-- download-link -->`。重复执行不产生差异。
+    - 标记是一次性的：发布一次就被真实链接替换掉了。所以脚本还会用正则把已经写死的旧版
+      下载链接（连同旁边的版本号）换成新的，标记没了也能自动刷新，重复执行不产生差异。
+    - 同版本号的产物不会被静默覆盖——那是已发布的不可变产物。要重新打同一个版本号，
+      必须显式加 --force；正常做法是先把版本号 bump 上去再打包。
 """
 
 import argparse
@@ -25,6 +30,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 import zipfile
 
@@ -48,6 +54,18 @@ def skill_dirs():
 def read_json(path):
     with io.open(path, encoding="utf-8") as f:
         return json.load(f)
+
+
+def read_text(path):
+    """按原样读文本，不做行尾转换。"""
+    with io.open(path, "r", encoding="utf-8", newline="") as f:
+        return f.read()
+
+
+def write_text(path, text):
+    """按原样写文本，不做行尾转换——免得整篇文件的行尾被翻来覆去地改。"""
+    with io.open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
 
 
 def skill_version(name, skill_dir):
@@ -125,8 +143,49 @@ def release_url(skill_name, version):
             % (owner_name(), tag, skill_name, version))
 
 
+def _versioned_link_pattern(skill_name):
+    """匹配「Download v0.2.0 .zip <旧 URL>」这种带版本号的整段。
+
+    标签里的版本号和 URL 里的版本号必须一致（用反向引用约束），免得只改一半。
+    """
+    return (r"v(?P<ver>[0-9][0-9A-Za-z.\-]*)\s+\.zip\s+"
+            r"https://github\.com/[^\s)\"'>]+/releases/download/"
+            + re.escape(skill_name) + r"-v(?P=ver)/"
+            + re.escape(skill_name) + r"-(?P=ver)\.zip")
+
+
+def _bare_link_pattern(skill_name):
+    """匹配某个技能已经写死的下载链接（版本号不限）。
+
+    末尾的负向前瞻保证 `....zip.sha256` 不会被误当成 `....zip` 命中。
+    """
+    return (r"https://github\.com/[^\s)\"'>]+/releases/download/"
+            + re.escape(skill_name) + r"-v[0-9A-Za-z.\-]+/"
+            + re.escape(skill_name) + r"-[0-9A-Za-z.\-]+\.zip(?![0-9A-Za-z.\-])")
+
+
+def refresh_versioned_links(text, skill_name, version, url):
+    """把已经写死的旧版下载链接（连同旁边的版本号标签）换成新的。
+
+    先替换「标签 + URL」的整段，这样「Download v0.2.0 .zip」里的版本号也会一起更新；
+    再兜底替换裸 URL。两次替换都是幂等的。
+    """
+    text = re.sub(_versioned_link_pattern(skill_name),
+                  lambda m: "v%s .zip %s" % (version, url), text)
+    text = re.sub(_bare_link_pattern(skill_name), lambda m: url, text)
+    return text
+
+
 def update_links(skill_name, version):
-    """把根 README 与技能 README 里的下载链接标记替换成带 tag 的不可变链接。"""
+    """把根 README 与技能 README 里的下载链接更新成带 tag 的不可变链接。
+
+    认两种来源：
+      1. 固定标记（首次发布用）：根 README 的 `<!-- download:<技能名> -->`、
+         技能自己 README 的 `<!-- download-link -->`。
+      2. 已经写死的旧版链接：标记是一次性的，发布一次就被真实链接替换掉了；
+         这时用正则把旧版本号和旧 URL 一起换成新的。
+    重复执行不产生差异。
+    """
     url = release_url(skill_name, version)
     changed = []
 
@@ -135,22 +194,21 @@ def update_links(skill_name, version):
         root_readme = os.path.join(ROOT, fn)
         if not os.path.exists(root_readme):
             continue
-        with io.open(root_readme, encoding="utf-8") as f:
-            text = f.read()
-        if marker in text:
-            with io.open(root_readme, "w", encoding="utf-8", newline="\n") as f:
-                f.write(text.replace(marker, url))
+        text = read_text(root_readme)
+        new = text.replace(marker, url)
+        new = refresh_versioned_links(new, skill_name, version, url)
+        if new != text:
+            write_text(root_readme, new)
             changed.append(fn)
 
     for fn in ("README.md", "README.zh-CN.md"):
         path = os.path.join(SKILLS_DIR, skill_name, fn)
         if not os.path.exists(path):
             continue
-        with io.open(path, encoding="utf-8") as f:
-            text = f.read()
-        if "<!-- download-link -->" in text:
-            with io.open(path, "w", encoding="utf-8", newline="\n") as f:
-                f.write(text.replace("<!-- download-link -->", url))
+        text = read_text(path)
+        new = text.replace("<!-- download-link -->", url)
+        if new != text:
+            write_text(path, new)
             changed.append("skills/%s/%s" % (skill_name, fn))
     return changed
 
@@ -159,6 +217,8 @@ def main():
     ap = argparse.ArgumentParser(description="打技能发布件")
     ap.add_argument("--skill", default=None, help="只打某一个技能，默认全部")
     ap.add_argument("--check", action="store_true", help="只校验不产出")
+    ap.add_argument("--force", action="store_true",
+                    help="允许覆盖同版本号的既有产物（默认拒绝）")
     args = ap.parse_args()
 
     skills = skill_dirs()
@@ -174,6 +234,7 @@ def main():
     if not os.path.isdir(DIST_DIR):
         os.makedirs(DIST_DIR)
 
+    refused = []
     for name, skill_dir in skills:
         version = skill_version(name, skill_dir)
         files = collect_files(skill_dir)
@@ -184,7 +245,18 @@ def main():
             continue
         zip_name = "%s-%s.zip" % (name, version)
         zip_path = os.path.join(DIST_DIR, zip_name)
+        if os.path.exists(zip_path) and not args.force:
+            print("[拒绝] 目标产物已存在: dist/%s" % zip_name)
+            print("  技能 %s 的 v%s 已经打过包了。同一个版本号再打一次会改变字节，" % (name, version))
+            print("  等于篡改已发布的不可变产物——下载链接早就钉在 %s-v%s 这个 tag 上了。" % (
+                name, version))
+            print("  正确做法：先把 skills/%s/manifest.json（带 package.json 的还要一起改）" % name)
+            print("            的版本号 bump 上去，再重新打包。")
+            print("  确实要原地重建同一个版本：加 --force。")
+            refused.append((name, version))
+            continue
         if os.path.exists(zip_path):
+            print("[警告] --force：覆盖已存在的产物 dist/%s" % zip_name)
             os.remove(zip_path)
         build_zip(name, skill_dir, zip_path)
         digest = write_checksum(zip_path)
@@ -194,6 +266,13 @@ def main():
         print("     sha256 %s" % digest)
         if changed:
             print("     已改写下载链接: %s" % ", ".join(changed))
+
+    if refused:
+        print("")
+        print("有 %d 个技能没有打包（目标产物已存在）：%s" % (
+            len(refused), ", ".join("%s v%s" % r for r in refused)))
+        print("要覆盖就加 --force；要发新版就先 bump 版本号。")
+        return 1
     return 0
 
 

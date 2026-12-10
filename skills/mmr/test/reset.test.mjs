@@ -94,6 +94,55 @@ test('超过单次等待上限会被标记出来', () => {
   assert.equal(r.exceedsMaxWait, true);
 });
 
+test('MiniMax 官方给的窗口结束时刻优先于一切本地推算', () => {
+  const resetAt = NOW + 137 * 60 * 1000;
+  const r = computeResetAt({
+    now: NOW,
+    windowMinutes: 300,
+    bufferMinutes: 5,
+    maxWaitMinutes: 360,
+    lastSuccessAt: NOW - 60 * 60 * 1000,
+    resetHint: { at: NOW + 5 * 60 * 1000 },
+    quota: { exhausted: true, resetAt, blockedBy: 'interval' },
+  });
+  assert.equal(r.source, 'minimax-5h-window');
+  assert.equal(r.at, resetAt, '官方时刻是权威的，不该再叠加任何缓冲');
+});
+
+test('周窗口用尽时来源标成 weekly', () => {
+  const resetAt = NOW + 3 * 24 * 60 * 60 * 1000;
+  const r = computeResetAt({
+    now: NOW,
+    maxWaitMinutes: 360,
+    quota: { exhausted: true, resetAt, blockedBy: 'weekly' },
+  });
+  assert.equal(r.source, 'minimax-weekly-window');
+  assert.equal(r.at, resetAt);
+});
+
+test('额度其实还有 → 判定为速率限制，只等最短时间', () => {
+  const r = computeResetAt({
+    now: NOW,
+    minWaitSeconds: 30,
+    quota: { exhausted: false, resetAt: null },
+  });
+  assert.equal(r.source, 'quota-available');
+  assert.equal(r.reason, 'rate-limit');
+  assert.equal(r.waitMs, 30 * 1000);
+  assert.equal(r.exceedsMaxWait, false);
+});
+
+test('额度探测不到时退回本地滚动窗口', () => {
+  const r = computeResetAt({
+    now: NOW,
+    windowMinutes: 300,
+    bufferMinutes: 0,
+    lastSuccessAt: NOW - 60 * 60 * 1000,
+    quota: null,
+  });
+  assert.equal(r.source, 'rolling-window');
+});
+
 test('formatDuration 输出可读时长', () => {
   assert.equal(formatDuration(0), '0 秒');
   assert.equal(formatDuration(45 * 1000), '45 秒');

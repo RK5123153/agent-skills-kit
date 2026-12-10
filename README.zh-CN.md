@@ -24,7 +24,7 @@
 - **中断不丢状态** —— `Ctrl+C` 可随时中止等待，会话不丢；重跑就接上。
 - **不装技能也能用** —— `mmr resume` 独立可用，技能只是让 agent 更主动地想到它。
 
-链接：[README](./skills/mmr/README.md) · [SKILL.md](./skills/mmr/SKILL.md) · 下载 v0.2.0 .zip https://github.com/RK5123153/agent-skills-kit/releases/download/mmr-v0.2.0/mmr-0.2.0.zip
+链接：[README](./skills/mmr/README.md) · [SKILL.md](./skills/mmr/SKILL.md) · 下载 v0.2.1 .zip https://github.com/RK5123153/agent-skills-kit/releases/download/mmr-v0.2.1/mmr-0.2.1.zip
 
 ### md-note-writer
 

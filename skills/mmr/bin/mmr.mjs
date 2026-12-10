@@ -23,6 +23,14 @@ import { runLoop } from '../src/runner.mjs';
 import { classify } from '../src/detect.mjs';
 import { resolveExecutable, findRetiredShim, searchDirs } from '../src/which.mjs';
 import { discoverCandidates, discoverClaude, verifyClaude } from '../src/discover.mjs';
+import {
+  resolveMiniMaxAuth,
+  candidateQuotaUrls,
+  probeTokenPlan,
+  maskKey,
+  formatQuota,
+  isWindowExhausted,
+} from '../src/minimax.mjs';
 import { log, setLevel } from '../src/logger.mjs';
 
 const OPTIONS = {
@@ -33,7 +41,9 @@ const OPTIONS = {
   config: { type: 'string' },
   once: { type: 'boolean', default: false },
   'dry-run': { type: 'boolean', default: false },
+  'allow-global': { type: 'boolean', default: false },
   'max-wait': { type: 'string' },
+  json: { type: 'boolean', default: false },
   verbose: { type: 'boolean', default: false },
   help: { type: 'boolean', default: false },
 };
@@ -44,7 +54,8 @@ function usage() {
 用法:
   mmr resume [选项]              恢复会话，额度耗尽时自动等待并续跑
   mmr wrap -- <命令> [选项]      包裹任意命令，额度耗尽时等待后重跑
-  mmr doctor                     环境体检（依赖、配置、会话定位）
+  mmr quota                      查 MiniMax 额度窗口（5 小时 / 周）
+  mmr doctor                     环境体检（依赖、配置、会话定位、额度）
   mmr setup                      扫描 Claude 安装位置 → 写配置 → 安装 skill
   mmr learn                      看看最近一次失败被怎么判定，并给出补充规则的建议
   mmr config show                查看当前配置
@@ -52,15 +63,19 @@ function usage() {
   mmr help
 
 resume 选项:
-  --session <id>    指定要恢复的会话 id（省略则自动取当前目录最近一个）
+  --session <id>    指定要恢复的会话 id（省略则自动定位当前目录最近的）
   --prompt <文本>   续跑时喂给 agent 的提示词
   --cwd <目录>      工作目录，默认当前目录
   --agent <名称>    claude（Claude Code）| mcode（MiniMax Code）
   --once            只跑一次，不做重试
   --dry-run         只打印将要执行的命令
+  --allow-global    允许在当前目录找不到会话时，使用全局最近的会话
   --max-wait <分钟> 单次等待上限
   --config <路径>   指定配置文件
   --verbose         打开 debug 日志
+
+quota 选项:
+  --json            输出 JSON（便于脚本处理）
 
 配置默认在 ${defaultConfigPath()}
 `);
@@ -68,6 +83,10 @@ resume 选项:
 
 function which(bin) {
   return resolveExecutable(bin);
+}
+
+function isPlainObject(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
 /**
@@ -143,6 +162,74 @@ function cmdLearn(config) {
   }
 }
 
+/**
+ * 查 MiniMax 额度窗口。
+ *
+ * 这是 mmr 判断「到底是额度用完还是被限速」的依据，也是用户最想看到的一个数字：
+ * 下一次额度到底什么时候回来。
+ */
+async function cmdQuota(opts, config) {
+  const auth = resolveMiniMaxAuth(config);
+  if (!auth.apiKey) {
+    process.stderr.write('没找到 MiniMax 凭据，额度查不了。\n');
+    process.stderr.write('  任选一种：\n');
+    process.stderr.write('    - 设环境变量 MINIMAX_API_KEY\n');
+    process.stderr.write('    - 在 Claude Code 的 settings.json 里配 env.ANTHROPIC_AUTH_TOKEN\n');
+    process.stderr.write('    - 在 Claude Code 的 settings.json 里配 env.ANTHROPIC_BASE_URL（指定 API 主机）\n');
+    return;
+  }
+
+  const urls = candidateQuotaUrls(auth.baseUrl);
+  const result = await probeTokenPlan({ apiKey: auth.apiKey, urls });
+
+  if (!result.ok) {
+    const err = result.error || {};
+    process.stderr.write(`额度查询失败: ${err.message || '未知原因'}\n`);
+    if (err.url) process.stderr.write(`  接口: ${err.url}\n`);
+    if (err.statusCode) {
+      process.stderr.write(`  错误码: ${err.statusCode}\n`);
+      const hint = { 2057: '这个 key 不是 M Plan 订阅密钥，换成套餐里的 Subscription Key。', 2049: 'API Key 无效。' };
+      if (hint[err.statusCode]) process.stderr.write(`  提示: ${hint[err.statusCode]}\n`);
+    }
+    return;
+  }
+
+  const q = result.quota;
+  if (opts.json) {
+    process.stdout.write(
+      JSON.stringify(
+        {
+          url: result.url,
+          source: q.source,
+          modelName: q.modelName,
+          exhausted: q.exhausted,
+          blockedBy: q.blockedBy,
+          resetAt: q.resetAt,
+          interval: q.interval,
+          weekly: q.weekly,
+        },
+        null,
+        2
+      ) + '\n'
+    );
+    return;
+  }
+
+  process.stdout.write('MiniMax 额度\n');
+  process.stdout.write('─────────────────────────────\n');
+  process.stdout.write(`API Key     : ${maskKey(auth.apiKey)}  (来源: ${auth.keySource})\n`);
+  process.stdout.write(`接口        : ${result.url}\n`);
+  process.stdout.write(`${formatQuota(q)}\n`);
+  if (q.exhausted && q.resetAt) {
+    process.stdout.write(
+      `\n结论: 额度已用尽（${q.blockedBy === 'weekly' || q.blockedBy === 'both' ? '周窗口' : '5 小时窗口'}），` +
+        `要等到 ${new Date(q.resetAt).toLocaleString()}。\n`
+    );
+  } else {
+    process.stdout.write('\n结论: 额度充足，可以直接跑。\n');
+  }
+}
+
 async function cmdDoctor(config) {
   const agent = getAgent(config);
   process.stdout.write('mmr 体检\n');
@@ -163,7 +250,35 @@ async function cmdDoctor(config) {
   }
   process.stdout.write(`额度窗口      : ${config.windowMinutes} 分钟（缓冲 ${config.bufferMinutes} 分钟）\n`);
   process.stdout.write(`单次等待上限  : ${config.maxWaitMinutes} 分钟\n`);
-  process.stdout.write(`额度探测器    : ${config.quotaProbe ? '已配置' : '未配置（用本地滚动窗口推算）'}\n`);
+  process.stdout.write(
+    `额度探测器    : ${config.quotaProbe ? '已配置自定义 quotaProbe' : 'MiniMax 官方接口（自动）'}\n`
+  );
+
+  // 额度：能查就查，查不到就把原因说清楚，别让人猜。
+  const auth = resolveMiniMaxAuth(config);
+  process.stdout.write(`MiniMax 凭据  : ${auth.apiKey ? `✔ ${maskKey(auth.apiKey)}（${auth.keySource}）` : '✘ 没找到'}\n`);
+  if (auth.baseUrl) process.stdout.write(`API 主机      : ${auth.baseUrl}（${auth.baseSource}）\n`);
+  if (auth.apiKey) {
+    const r = await probeTokenPlan({ apiKey: auth.apiKey, urls: candidateQuotaUrls(auth.baseUrl) });
+    if (r.ok) {
+      const q = r.quota;
+      const i = q.interval;
+      const w = q.weekly;
+      process.stdout.write(
+        `5 小时窗口   : ${new Date(i.startAt).toLocaleString()} → ${new Date(i.endAt).toLocaleString()}` +
+          `  ${isWindowExhausted(i) ? '✘ 已用尽' : `✔ 剩余 ${i.percent ?? '?'}%`}\n`
+      );
+      process.stdout.write(
+        `周窗口       : ${new Date(w.startAt).toLocaleString()} → ${new Date(w.endAt).toLocaleString()}` +
+          `  ${isWindowExhausted(w) ? '✘ 已用尽' : `✔ 剩余 ${w.percent ?? '?'}%`}\n`
+      );
+      if (q.exhausted && q.resetAt) {
+        process.stdout.write(`额度恢复      : ${new Date(q.resetAt).toLocaleString()}（${q.blockedBy}）\n`);
+      }
+    } else {
+      process.stdout.write(`额度查询      : ✘ ${r.error?.message || '失败'}\n`);
+    }
+  }
 
   const projectsDir = claudeProjectsDir();
   process.stdout.write(`会话目录      : ${projectsDir} ${existsSync(projectsDir) ? '✔' : '✘ 不存在'}\n`);
@@ -172,6 +287,9 @@ async function cmdDoctor(config) {
   const found = findLatestSessionId(cwd);
   process.stdout.write(`当前目录会话  : ${cwd}\n`);
   process.stdout.write(`  → ${found.sessionId || '未找到'} ${found.scope ? `(范围: ${found.scope})` : ''}\n`);
+  if (found.scope === 'ancestor' && found.scopeDir) {
+    process.stdout.write(`  ↑ 在上级目录 ${found.scopeDir} 下找到\n`);
+  }
 
   const state = loadState();
   process.stdout.write(`上次成功      : ${state.lastSuccessAt ? new Date(state.lastSuccessAt).toLocaleString() : '无'}\n`);
@@ -181,7 +299,7 @@ async function cmdDoctor(config) {
     for (const d of searchDirs().slice(0, 12)) process.stdout.write(`  ${d}\n`);
     process.stdout.write(`  … 共 ${searchDirs().length} 个\n`);
   }
-  process.stdout.write('\n提示: mmr --dry-run 可以先看看将要执行什么命令。\n');
+  process.stdout.write('\n提示: mmr quota 单独查额度；mmr --dry-run 看看将要执行什么命令。\n');
 }
 
 function cmdConfig(args, config) {
@@ -206,7 +324,18 @@ function cmdConfig(args, config) {
         /* 保持字符串 */
       }
     }
-    config[key] = parsed;
+    // 支持 minimax.baseUrl 这样的点号路径，落到嵌套对象里。
+    const parts = key.split('.').filter(Boolean);
+    if (parts.length > 1) {
+      let node = config;
+      for (const p of parts.slice(0, -1)) {
+        if (!isPlainObject(node[p])) node[p] = {};
+        node = node[p];
+      }
+      node[parts[parts.length - 1]] = parsed;
+    } else {
+      config[key] = parsed;
+    }
     const path = saveConfig(config);
     log.info(`已写入 ${path}: ${key} = ${JSON.stringify(parsed)}`);
     return;
@@ -222,19 +351,39 @@ function cmdConfig(args, config) {
 async function cmdResume(opts, config) {
   const cwd = opts.cwd ? resolve(opts.cwd) : process.cwd();
   let sessionId = opts.session || null;
+  const state = loadState();
 
   if (!sessionId) {
     const found = findLatestSessionId(cwd);
     if (found.sessionId) {
+      if (found.scope === 'global' && !opts['allow-global']) {
+        // 全局最近的那个很可能属于别的项目。恢复错会话 = 等几小时后跑错活，
+        // 所以这里必须让用户点头，而不是默默替他决定。
+        log.error('当前目录和它的上级目录里都没有会话记录。');
+        log.error(`全局最近的一个会话是 ${found.sessionId}（来自 ${found.scopeDir}），但它可能属于别的项目。`);
+        log.error('确实要用它：mmr resume --session ' + found.sessionId);
+        log.error('或者明确同意用全局最近的：mmr resume --allow-global');
+        return { status: 'no-session' };
+      }
       sessionId = found.sessionId;
-      log.info(`自动定位会话 ${sessionId}${found.scope === 'global' ? '（注意：未在本目录找到，用了全局最近一个）' : ''}`);
+      const where =
+        found.scope === 'global'
+          ? '（全局最近的一个，注意它可能不属于当前项目）'
+          : found.scope === 'ancestor'
+            ? `（在上级目录 ${found.scopeDir} 下找到的）`
+            : '';
+      log.info(`自动定位会话 ${sessionId}${where}`);
+    } else if (state.sessionId && state.cwd === cwd) {
+      // 当前目录没有记录，但上次在**同一个目录**跑过 → 沿用那个会话。
+      // 这就是「等几小时被 Ctrl+C 打断后再跑一次还能接上」的实现。
+      sessionId = state.sessionId;
+      log.info(`沿用上次在这个目录用过的会话 ${sessionId}`);
     } else {
       log.warn(`没找到可恢复的会话（${found.reason || '无记录'}），将使用 --continue 恢复最近一次`);
     }
   }
 
   const agent = getAgent(config);
-  const state = loadState();
   const prompt = opts.prompt || config.prompt;
 
   log.info(`agent=${agent.id} cwd=${cwd} session=${sessionId || '(最近一次)'}`);
@@ -324,6 +473,9 @@ async function main() {
     switch (command) {
       case 'doctor':
         await cmdDoctor(config);
+        break;
+      case 'quota':
+        await cmdQuota(opts, config);
         break;
       case 'setup':
         cmdSetup(config);

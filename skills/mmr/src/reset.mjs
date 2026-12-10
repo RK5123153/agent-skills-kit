@@ -2,15 +2,17 @@
  * 重置时间推算。
  *
  * 优先级（从可信到兜底）：
- *   1. quotaProbe 的返回值 —— 如果用户配了可信的额度查询接口，这是最准的
- *   2. 错误体里的 reset_at / retry-after —— provider 直接告诉我们的
- *   3. 滚动窗口推算：lastSuccessAt + windowMinutes
- *   4. 兜底：now + windowMinutes
+ *   1. MiniMax 官方额度接口返回的窗口结束时刻 —— 精确到秒，不用猜
+ *   2. quotaProbe 的返回值 —— 用户自己配的额度查询接口
+ *   3. 错误体里的 reset_at / retry-after —— provider 直接告诉我们的
+ *   4. 滚动窗口推算：lastSuccessAt + windowMinutes
+ *   5. 兜底：now + windowMinutes
  *
- * 第 3 条要理解为什么用「最近一次成功」而不是「首次使用」：
+ * 第 4 条要理解为什么用「最近一次成功」而不是「首次使用」：
  * 滚动窗口的额度从窗口内最早的请求开始释放，但我们只知道最近一次成功的时刻。
  * 用最近一次成功 + 整窗长度，等的是最保守的一刻——宁可多等十几分钟，
  * 也不要窗口还没松就醒来再撞一次墙（那会白白消耗一次重试机会）。
+ * 有了官方接口就不需要这条了：它直接告诉我们窗口什么时候结束。
  */
 import { parseTimestamp } from './detect.mjs';
 
@@ -23,8 +25,9 @@ import { parseTimestamp } from './detect.mjs';
  * @param {number|null} o.lastSuccessAt 最近一次成功的时间戳
  * @param {object|null} o.resetHint     { at, source }
  * @param {number|null} o.probeResetAt  quotaProbe 报告的重置时间戳
+ * @param {object|null} o.quota         MiniMax 官方接口返回的额度结构
  * @param {number} o.minWaitSeconds     最短等待秒数（算出来的时刻已过去时的兜底）
- * @returns {{at:number, source:string, exceedsMaxWait:boolean, waitMs:number}}
+ * @returns {{at:number, source:string, exceedsMaxWait:boolean, waitMs:number, reason?:string}}
  */
 export function computeResetAt({
   now = Date.now(),
@@ -35,6 +38,7 @@ export function computeResetAt({
   lastSuccessAt = null,
   resetHint = null,
   probeResetAt = null,
+  quota = null,
 } = {}) {
   const windowMs = windowMinutes * 60 * 1000;
   const bufferMs = bufferMinutes * 60 * 1000;
@@ -42,7 +46,24 @@ export function computeResetAt({
 
   let base;
   let source;
-  if (probeResetAt) {
+  let needBuffer = true;
+
+  if (quota && quota.exhausted && quota.resetAt) {
+    // 官方给的窗口结束时刻是权威的，只补一点点缓冲防止卡在边界上。
+    base = quota.resetAt;
+    source = quota.blockedBy === 'weekly' ? 'minimax-weekly-window' : 'minimax-5h-window';
+    needBuffer = false;
+  } else if (quota && quota.exhausted === false) {
+    // 额度其实还有 → 这次 429 是速率限制，不是额度耗尽。
+    // 不该等几小时，几秒后重试就行。
+    return {
+      at: now + minWaitSeconds * 1000,
+      source: 'quota-available',
+      exceedsMaxWait: false,
+      waitMs: minWaitSeconds * 1000,
+      reason: 'rate-limit',
+    };
+  } else if (probeResetAt) {
     base = parseTimestamp(probeResetAt);
     source = 'quota-probe';
   } else if (resetHint?.at) {
@@ -51,17 +72,20 @@ export function computeResetAt({
   } else if (lastSuccessAt) {
     base = lastSuccessAt + windowMs;
     source = 'rolling-window';
+    // 最近一次成功已经隔了超过一个整窗 → 那时候算出来的窗口本来就偏晚，
+    // 不再补缓冲，免得越等越久。
+    needBuffer = lastSuccessAt <= now - windowMs;
   } else {
     base = now + windowMs;
     source = 'now+window';
+    needBuffer = true;
   }
   if (!base) {
     base = now + windowMs;
     source = 'now+window';
+    needBuffer = true;
   }
 
-  // 兜底情形下（还没跑成功过）不加缓冲：本来就已经是整窗后了。
-  const needBuffer = source !== 'rolling-window' || lastSuccessAt <= now - windowMs;
   let at = base + (needBuffer ? bufferMs : 0);
 
   // 已经过期（比如 retry-after 给的是过去时间）→ 至少等一小会儿再试。
@@ -74,6 +98,7 @@ export function computeResetAt({
     source,
     exceedsMaxWait: waitMs > maxWaitMs,
     waitMs,
+    reason: 'quota-exhausted',
   };
 }
 

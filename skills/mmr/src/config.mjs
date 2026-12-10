@@ -43,10 +43,22 @@ export const DEFAULTS = {
   extraQuotaPatterns: [],
 
   // 可插拔的额度查询器：命令模板或 URL。
-  // 官方额度查询接口尚未核实，因此默认留空；填了就会优先用它算重置时间。
+  // 配了它就优先用它算重置时间；不配则自动走 MiniMax 官方额度接口
+  // （GET {host}/v1/token_plan/remains），再不行才退回本地滚动窗口推算。
   // 形态一：{ "type": "command", "cmd": "my-quota-cli --json" }，输出需含 resetAt 或 remainingMs
   // 形态二：{ "type": "http", "url": "https://...", "headers": {} }，响应 JSON 同上
   quotaProbe: null,
+
+  // MiniMax 额度接口的覆盖项。
+  // baseUrl 只在「Claude Code 用的兼容端点推不出主机」时才需要填，例如
+  // "https://api.minimaxi.com"。apiKey 刻意不提供配置入口：密钥请走
+  // MINIMAX_API_KEY 环境变量，别在 ~/.mmr/config.json 里留明文副本。
+  minimax: {
+    baseUrl: null,
+  },
+
+  // 等待额度重置期间，每隔多少秒回官方接口复查一次（发现额度提前放出来就立刻继续）。
+  quotaPollSeconds: 120,
 
   // 自定义 agent 启动参数模板。{sessionId} / {prompt} 会被替换。
   // 不填就用内置适配器。
