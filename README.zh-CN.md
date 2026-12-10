@@ -45,6 +45,33 @@
 
 链接：[README](./skills/md-note-writer/README.md) · [SKILL.md](./skills/md-note-writer/SKILL.md) · 下载 v1.0.0 .zip https://github.com/RK5123153/agent-skills-kit/releases/download/md-note-writer-v1.0.0/md-note-writer-1.0.0.zip
 
+### project-docs
+
+分类：文档 / 项目文档体系
+
+适合：给项目建立并维护 `docs/` 文档树；以及解决那个反复出现的毛病 —— 文档越积越多，
+最后变成一堆没人看、还会误导人的过期页面。
+
+`project-docs` 是一项**模型调用的能力**：请求命中描述时 Claude 自行加载它。
+它不是模板合集，而是「目录契约 + 五条写作原则 + 两个确定性脚本」。
+
+要点：
+
+- **根 README 是门面，docs/ 是手册** —— 根文件回答「这是什么、怎么跑起来」，
+  docs/ 回答其余一切；两边**不重复任何内容**。
+- **唯一索引、双向同步** —— docs/README.md 列出每个子目录与每个文件，
+  表格由脚本从磁盘重生成。漂移会变成 CI 失败，而不是一个点不开的链接。
+- **能生成的用脚本生成** —— API 参考、目录树、依赖清单、配置项表全部脚本产出。
+  手写只留给脚本生成不了的东西：为什么这么设计、坑在哪。
+- **生成物带源哈希** —— 每个产物记录自己来自哪些源、它们的哈希，
+  校验脚本据此分辨「源改了」与「有人手改了产物」。
+- **过期即删** —— 不再描述现状的文档直接删，git 已经留着历史。
+  决策记录（ADR）是刻意的例外：「为什么当初这么选」这个问题永不过期。
+- **不绑定技术栈** —— 各技术栈的 OpenAPI 工具对照表（Spring Boot / Node / FastAPI /
+  Go / Rust / Flutter……），以及其它常见生成物的配方。
+
+链接：[README](./skills/project-docs/README.md) · [SKILL.md](./skills/project-docs/SKILL.md) · 下载 v1.0.0 .zip https://github.com/RK5123153/agent-skills-kit/releases/download/project-docs-v1.0.0/project-docs-1.0.0.zip
+
 ## 安装
 
 | # | 方式 | 适合 | 版本锁定 |

@@ -4,8 +4,8 @@
     "name": "RK5123153"
   },
   "metadata": {
-    "description": "面向 Claude Code 的 agent 技能集：额度耗尽自动续跑（mmr）+ 中文 Markdown 笔记制作（md-note-writer）。",
-    "version": "0.3.0"
+    "description": "面向 Claude Code 的 agent 技能集：额度耗尽自动续跑（mmr）+ 中文 Markdown 笔记制作（md-note-writer）+ 软件项目文档体系（project-docs）。",
+    "version": "0.4.0"
   },
   "plugins": [
     {
@@ -21,6 +21,15 @@
       "name": "md-note-writer",
       "description": "制作中文 Markdown 学习笔记、教学文档、教程、部署笔记与速查表，按五种笔记类型分流并统一写作规范与交付前自检。",
       "source": "./skills/md-note-writer",
+      "strict": false,
+      "skills": [
+        "./"
+      ]
+    },
+    {
+      "name": "project-docs",
+      "description": "建立并维护项目的 docs/ 文档体系：根 README 做门面，docs/ 按二级目录分类，唯一索引与磁盘双向一致；能生成的用脚本生成，过期文档默认删除。",
+      "source": "./skills/project-docs",
       "strict": false,
       "skills": [
         "./"

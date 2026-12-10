@@ -45,6 +45,25 @@ Highlights:
 
 Links: [README](./skills/md-note-writer/README.md) · [SKILL.md](./skills/md-note-writer/SKILL.md) · Download v1.0.0 .zip https://github.com/RK5123153/agent-skills-kit/releases/download/md-note-writer-v1.0.0/md-note-writer-1.0.0.zip
 
+### project-docs
+
+Category: Documentation / Project Docs
+
+Best for: establishing and maintaining a project's `docs/` tree — and for the recurring failure mode where documentation accumulates into stale, misleading pages nobody reads.
+
+project-docs is a **model-invoked capability**: Claude loads it on its own when a request matches the description. It is not a template collection — it is a directory contract, five writing principles, and two deterministic scripts.
+
+Highlights:
+
+- **The root README is a storefront, `docs/` is the manual** — the root file answers "what is this and how do I run it"; `docs/` answers everything else. No content is duplicated across the two.
+- **One index, two-way sync** — `docs/README.md` lists every subdirectory and every file, and a script regenerates that table from disk. Drift becomes a CI failure, not a broken link.
+- **Generate what can be generated** — API reference, directory tree, dependency list and config tables come out of scripts. Hand-written prose is reserved for what no generator can produce: why a design was chosen, where the traps are.
+- **Artifacts carry their source hash** — every generated file records which sources it came from and their hashes, so the validator can tell "the source changed" from "someone hand-edited the output".
+- **Retired means deleted** — a document that stopped describing reality is removed; git already keeps the history. Decision records (ADRs) are the deliberate exception, because "why did we choose this?" never expires.
+- **Stack-agnostic** — a per-stack OpenAPI tool table (Spring Boot, Node, FastAPI, Go, Rust, Flutter, …) and recipes for the other common artifacts.
+
+Links: [README](./skills/project-docs/README.md) · [SKILL.md](./skills/project-docs/SKILL.md) · Download v1.0.0 .zip https://github.com/RK5123153/agent-skills-kit/releases/download/project-docs-v1.0.0/project-docs-1.0.0.zip
+
 ## Install
 
 | # | Method | Best for | Pinned version? |
