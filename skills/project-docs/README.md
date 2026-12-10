@@ -34,7 +34,7 @@ Phase 3  Index
   3.2  Run sync_index.py to build the file table
   ▼
 Phase 4  Generation
-  4.1  API spec (choose the tool by stack — see references/generation.md)
+  4.1  API documentation (choose the tool by stack — see references/api-docs.md)
   4.2  Other artifacts: tree, dependencies, config tables
   ▼
 Phase 5  Validate
@@ -50,7 +50,8 @@ Phase 5  Validate
 | `SKILL.md` | The workflow the agent follows |
 | `references/structure.md` | Directory contract: what belongs in each subdirectory, and what does not |
 | `references/principles.md` | The five principles, each with a counter-example |
-| `references/generation.md` | Per-stack OpenAPI tool table; recipes for tree / dependencies / config tables |
+| `references/api-docs.md` | How to configure API documentation: per-stack OpenAPI tool table, the zero-framework approach, renderers, where the spec lives |
+| `references/artifacts.md` | Rules for all generated artifacts: what to generate, marker format, validation |
 | `references/indexing.md` | Index format, the `summary` convention, link rules |
 | `assets/index-template.md` | `docs/README.md` skeleton |
 | `assets/doc-templates/*.md` | Per-subdirectory skeletons (architecture, stack, api, manual, adr) |
@@ -77,7 +78,8 @@ python skills/project-docs/scripts/check_docs.py <project-root>
 | --- | --- | --- |
 | `references/structure.md` | Phase 2 | Directory contract, naming rules, scope boundaries, what never belongs in `docs/` |
 | `references/principles.md` | Phase 1 | The five principles with positive and negative examples |
-| `references/generation.md` | Phase 4 | OpenAPI tools per stack, artifact recipes, the generated-file marker format |
+| `references/api-docs.md` | Phase 4 | OpenAPI tools per stack, the zero-framework approach, renderers, spec placement |
+| `references/artifacts.md` | Phase 4 | What to generate, the marker format, freshness checks |
 | `references/indexing.md` | Phase 3 | Index layout, `summary` convention, link rules, validator checks |
 | `scripts/sync_index.py` | Phase 3 | Regenerates the index table from disk |
 | `scripts/check_docs.py` | Phase 5 | Ten checks: index parity, directory notes, summaries, links, artifact hashes |

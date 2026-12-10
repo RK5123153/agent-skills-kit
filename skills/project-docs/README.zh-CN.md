@@ -43,7 +43,7 @@ Phase 3  建索引
   3.2  跑 sync_index.py 生成文件索引表
   ▼
 Phase 4  接生成
-  4.1  API 规范（按技术栈选工具，见 references/generation.md）
+  4.1  API 文档配置（按技术栈选工具，见 references/api-docs.md）
   4.2  其它生成物：目录树、依赖清单、配置项表
   ▼
 Phase 5  校验
@@ -59,7 +59,8 @@ Phase 5  校验
 | `SKILL.md` | agent 执行的工作流 |
 | `references/structure.md` | 目录契约：每个子目录放什么、不放什么 |
 | `references/principles.md` | 五条原则，每条配反例 |
-| `references/generation.md` | 各技术栈的 OpenAPI 工具对照表；目录树/依赖/配置项的生成配方 |
+| `references/api-docs.md` | API 文档怎么配：各技术栈的 OpenAPI 工具对照表、零框架的做法、渲染器、规范放哪 |
+| `references/artifacts.md` | 生成物通则：哪些该生成、标记格式、校验、什么时候不该生成 |
 | `references/indexing.md` | 索引格式、`summary` 约定、链接规则 |
 | `assets/index-template.md` | `docs/README.md` 骨架 |
 | `assets/doc-templates/*.md` | 各子目录骨架（架构、技术栈、API、手册、ADR） |
@@ -86,7 +87,8 @@ python skills/project-docs/scripts/check_docs.py <项目根>
 | --- | --- | --- |
 | `references/structure.md` | Phase 2 | 目录契约、命名规范、职责边界、什么永远不该进 `docs/` |
 | `references/principles.md` | Phase 1 | 五条原则与正反例 |
-| `references/generation.md` | Phase 4 | 各栈 OpenAPI 工具、生成物配方、生成物标记格式 |
+| `references/api-docs.md` | Phase 4 | 各栈 OpenAPI 工具、零框架的做法、渲染器、规范放哪 |
+| `references/artifacts.md` | Phase 4 | 哪些该生成、标记格式、新鲜度校验 |
 | `references/indexing.md` | Phase 3 | 索引布局、`summary` 约定、链接规则、校验项 |
 | `scripts/sync_index.py` | Phase 3 | 从磁盘重生成索引表 |
 | `scripts/check_docs.py` | Phase 5 | 十项检查：索引双向一致、目录说明、summary、链接、生成物哈希 |

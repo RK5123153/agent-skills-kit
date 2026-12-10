@@ -40,14 +40,31 @@ DIST_DIR = os.path.join(ROOT, "dist")
 
 
 def skill_dirs():
-    """仓库里所有技能目录，按名字排序。"""
+    """仓库里所有技能目录，按名字排序。
+
+    `skills/` 下每个子目录都必须是一个**完整的**技能：manifest.json 与
+    SKILL.md 缺一不可。少了就报错退出，而不是悄悄把它从打包清单里划掉 ——
+    静默跳过会让「技能文件丢了」这件事潜伏到发布之后才被发现。
+    """
     out = []
     if not os.path.isdir(SKILLS_DIR):
         return out
     for name in sorted(os.listdir(SKILLS_DIR)):
         d = os.path.join(SKILLS_DIR, name)
-        if os.path.isdir(d) and os.path.exists(os.path.join(d, "manifest.json")):
-            out.append((name, d))
+        if not os.path.isdir(d) or name.startswith(".") or name == "node_modules":
+            continue
+        missing = [
+            fn
+            for fn in ("manifest.json", "SKILL.md")
+            if not os.path.exists(os.path.join(d, fn))
+        ]
+        if missing:
+            raise SystemExit(
+                "技能 %s 缺少必需文件：%s\n"
+                "  （skills/ 下的每个子目录都必须是一个完整技能，"
+                "少文件会让它被静默排除在打包清单之外）" % (name, "、".join(missing))
+            )
+        out.append((name, d))
     return out
 
 
