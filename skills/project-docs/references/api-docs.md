@@ -91,14 +91,55 @@ docs/api/
 | Swagger UI | 老牌、兼容性好 | npm 包或 CDN |
 | Stoplight Elements | 交互最强 | npm 包 |
 
-> 引入 CDN = 打开文档时要能上网。**自托管**（把单个 HTML 放进仓库）更稳，
-> 代价是仓库多一个几百 KB 的文件。局域网自部署项目建议自托管。
+> **优先用这些现成的渲染器，不要自己写表格页。**
+> 渲染器是别人优化过很多轮的东西（搜索、深浅色、试请求、移动端布局、
+> 无障碍），自己搓一份只会又慢又难用 —— 而且它会随着规范变大越来越难维护。
 
-#### 3.3.1 不想引任何前端库时
+### 3.1 自托管：把官方包从 node_modules 里发出去
+
+引 CDN = 打开文档时要能上网。国内网络常常**连不上 jsdelivr**
+（实测是 `ERR_CONNECTION_RESET`），文档页就白屏了。
+
+更稳的做法：**npm 装官方包，由自己的服务端把它的浏览器端 bundle 发出去**。
+
+```bash
+npm i -D @scalar/api-reference
+```
+
+```js
+// 服务端：把 node_modules 里的浏览器端 bundle 直接读出来发出去
+const SCALAR_BUNDLE = join(ROOT, 'node_modules', '@scalar', 'api-reference',
+                            'dist', 'browser', 'standalone.js');
+
+router.add('GET', '/api/docs/scalar.js', (req, res) => {
+  res.writeHead(200, {
+    'Content-Type': 'text/javascript; charset=utf-8',
+    'Cache-Control': 'public, max-age=604800', // 4MB 的大文件，让浏览器缓存住
+  });
+  res.end(readFileSync(SCALAR_BUNDLE));
+});
+```
+
+生成的页面外壳只有十几行：
+
+```html
+<script id="api-reference" data-url="/api/openapi.json"></script>
+<script src="/api/docs/scalar.js"
+        onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/@scalar/api-reference'"></script>
+```
+
+本地文件不在时退回 CDN，两头都不吃亏。
+
+**代价**：多一个 devDependency（运行时不需要 node_modules 的话，得自己把 bundle 拷到别处）。
+**收益**：不依赖任何 CDN、离线可用、用的是官方渲染器。
+
+### 3.2 完全不想引前端库时
 
 自己渲染一份静态 HTML：脚本已经知道每个端点的方法、路径、参数与说明，
 直接生成一个零依赖的表格页即可（无 JS、离线可用、加载快）。
-代价是没有「试一下」的交互。
+代价是没有「试一下」的交互，而且这份页面要自己维护。
+
+**能用 3.1 就用 3.1** —— 3.2 是实在没法引包时的退路。
 
 ---
 
