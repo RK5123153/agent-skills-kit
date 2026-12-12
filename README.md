@@ -64,6 +64,26 @@ Highlights:
 
 Links: [README](./skills/project-docs/README.md) · [SKILL.md](./skills/project-docs/SKILL.md) · Download v1.0.0 .zip https://github.com/RK5123153/agent-skills-kit/releases/download/project-docs-v1.0.0/project-docs-1.0.0.zip
 
+### project-iteration
+
+Category: Developer Tools / Safe Iteration
+
+Best for: changing a codebase that already exists — a feature, an architecture change, a cross-module fix, a refactor — where a wrong assumption costs a rewrite, and where "it compiles on my machine" is not a delivery.
+
+project-iteration is a **model-invoked capability**: Claude loads it on its own when a request matches the description. It is not a prompt-template collection. It is a process with two hard checkpoints, a copyable brief skeleton, a risk-ordered question bank, and a structural validator.
+
+Highlights:
+
+- **No code before confirmation** — investigation is read-only; the brief and its open questions go to the developer first, and a dialog timeout or auto-selected default does not count as an answer.
+- **Every commit is shippable** — compiles, tests green, behaviour no worse than the previous commit, reverts cleanly. Half-finished intermediate states are not allowed.
+- **Capability and exposure are separate commits** — make it work while users cannot see it, then expose it. The alternative ships a state where something can be picked but does not work.
+- **Open questions carry options, a recommendation and a cost** — a question that cannot be answered is not a question; each one is phrased so the developer only has to choose.
+- **Verification means real output** — commands, exit status, test counts; anything that could not be run is labelled unverified instead of inferred.
+- **Scope is a contract** — the changed-file list must match the "must do" list; drive-by refactors, new dependencies and unrequested commits are out of bounds.
+- **Stack-agnostic** — per-language, per-framework and frontend/backend clauses stack onto the brief, plus a validator that checks the brief's structure before it is sent.
+
+Links: [README](./skills/project-iteration/README.md) · [SKILL.md](./skills/project-iteration/SKILL.md) · Download <!-- download:project-iteration -->
+
 ## Install
 
 | # | Method | Best for | Pinned version? |

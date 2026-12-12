@@ -34,6 +34,15 @@
       "skills": [
         "./"
       ]
+    },
+    {
+      "name": "project-iteration",
+      "description": "在既有项目里做改动前先与开发者对齐需求：只读调研 → 对齐产物 → 明确确认 → 每个提交都可用的分批落地 → 逐批自验 → 交付说明。",
+      "source": "./skills/project-iteration",
+      "strict": false,
+      "skills": [
+        "./"
+      ]
     }
   ]
 }
