@@ -1,0 +1,12 @@
+{
+  "name": "project-iteration",
+  "version": "1.0.0",
+  "category": "Developer Tools / Safe Iteration",
+  "description": "Iterate on an existing codebase without surprises: read-only investigation first, then an alignment brief (goal / current state / scope / acceptance criteria / constraints / open questions with options and a recommendation), an explicit confirmation gate, then a batched plan where every commit is shippable, per-batch self-verification with real output, and a handover note. Covers feature work, architecture changes, cross-module fixes, refactors, performance and security work on code that already exists; not for greenfield projects, Q&A or documentation-only tasks.",
+  "compat": [
+    "claude-code",
+    "cursor",
+    "codex-cli",
+    "opencode"
+  ]
+}
