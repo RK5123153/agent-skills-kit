@@ -1,14 +1,14 @@
 {
   "name": "agent-skills-kit",
-  "version": "0.3.0",
   "private": true,
-  "description": "Agent 技能集：额度耗尽自动续跑（mmr）+ 中文 Markdown 笔记制作（md-note-writer）",
+  "description": "Agent 技能集：额度耗尽自动续跑（mmr）+ 中文 Markdown 笔记制作（md-note-writer）+ 项目文档体系（project-docs）+ 既有项目迭代（project-iteration）+ 多 Agent 环境与统一记忆（agent-env）",
   "type": "module",
   "engines": {
     "node": ">=18"
   },
   "scripts": {
     "test": "node --test \"skills/mmr/test/*.test.mjs\"",
+    "check": "python scripts/check_all.py",
     "release": "python scripts/release.py",
     "sync": "python scripts/sync_skill.py"
   },
@@ -17,7 +17,9 @@
     "claude-code",
     "skills",
     "quota",
-    "markdown"
+    "markdown",
+    "multi-agent",
+    "memory"
   ],
   "license": "MIT"
 }
