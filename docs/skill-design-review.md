@@ -237,3 +237,29 @@ scripts/check_all.py         # 一键：仓库级 + 各技能领域校验 + npm 
 1. **加技能之前先读 `shared/meta/skill-manifest.schema.md`**，照它建目录、写 manifest、注册 marketplace 与根 README。
 2. **SKILL.md 是路由器不是手册**——细节写 `references/`，模板写 `assets/`，检查写 `scripts/`。
 3. **提交前跑 `npm run check`**，它同时覆盖仓库结构与各技能的领域规范；不通过不提交。
+
+---
+
+## 六、第二轮整改（2026-12-25 深夜）
+
+第一轮解决的是"技能怎么组织"。第二轮解决的是**发布态**——仓库里的东西到底发布了没有、
+别人拿到的是哪一版。
+
+| # | 问题 | 设计 | 落地 |
+| --- | --- | --- | --- |
+| R1 | **发布态落后但看不出来** | 新增 `release-state.json`（入库）记录每个技能已发布到哪一版；`release.py` 打包后自动更新；校验器强制"已发布版本 ≤ 仓库版本"且根 README（中英）的链接与它一致 | `release-state.json`、`scripts/release.py`、`scripts/check_skills.py` |
+| R2 | **compat 没有证据** | 拆成 `compat`（声称兼容）与 `verified`（实测过），校验器要求 `verified ⊆ compat`，且 compat 里的 agent 必须在已登记清单内 | 五个 manifest、schema 文档 |
+| R3 | **中英 README 靠人工同步** | 校验器比对**结构**：根 README 的技能区块顺序、选择地图的技能序列、各技能 README 的标题层级序列——文字可不同，骨架必须一致 | `scripts/check_skills.py` |
+| R4 | **shared/ 不随包分发** | 选"不随分发"这条路：校验器禁止技能正文引用 `shared/` 路径（装到用户机器上会找不到）；要用的内容复制进该技能的 `references/` | `scripts/check_skills.py`、CONTRIBUTING |
+| R5 | **同版本号重打** | 内容改了的技能必须先 bump：`md-note-writer` 与 `project-docs` 从 1.0.0 升到 **1.1.0**（它们已发布的 1.0.0 里是旧内容） | 两个 manifest |
+| R6 | **sync_skill.py 没跟上新规范** | 分发模型改读 `manifest.distribution`；维护 `install-state.json`（装到哪些 agent 目录、什么版本、什么时候）；改为**按技能**判断该不该装进某个目录（原来"目录里有一个技能就把全部装进去"，与文档承诺相反） | `scripts/sync_skill.py` |
+| R7 | **打包不校验** | `release.py` 打包前先跑 `check_skills.py`，不合规直接中止 | `scripts/release.py` |
+| R8 | **project-docs 的校验器 CI 跑不到** | 建 `tests/fixture/`（最小项目：索引 + 两份文档 + summary），领域校验器全部纳入 CI | `skills/project-docs/tests/fixture/` |
+
+### 这一轮的教训
+
+**"结构对不对"和"内容新不新"是两件事。** 第一轮把结构统一了（四个技能同形状、元信息单一真源），
+第二轮才发现真正会骗人的是**版本**：仓库里是 1.0.0、已发布的是 1.0.0，看起来完全一致，
+但已发布的那份里装的是改之前的 SKILL.md。同版本号不可能重打（那是篡改不可变产物），
+所以唯一的出路是**发布前 bump**，而"该 bump 了"这件事必须有人提醒——
+现在由校验器提醒。
