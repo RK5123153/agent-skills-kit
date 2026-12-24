@@ -66,7 +66,18 @@ Head "junction"
 foreach ($j in $junctions) {
     if (-not (Test-Path -LiteralPath $j.src)) { Bad ("不存在: " + $j.src); continue }
     $i = Get-Item -LiteralPath $j.src -Force
-    if ($i.LinkType -ne 'Junction') { Bad ("不是 junction（被应用重建成了普通目录?）: " + $j.src); continue }
+    if ($i.LinkType -ne 'Junction') {
+        # 有意摘掉的 junction 会留下一个只装少量配置的真实目录（小体积）；
+        # 应用把链接重建成了普通目录、且里面在长数据，才是真问题。
+        $bytes = (Get-ChildItem -LiteralPath $j.src -Recurse -File -Force -ErrorAction SilentlyContinue |
+                  Measure-Object Length -Sum).Sum
+        if ($bytes -lt 1MB) {
+            Warn ("不是 junction，但里面只有 {0:N0} KB（可能是有意摘掉的链接）: {1}" -f ($bytes / 1KB), $j.src)
+        } else {
+            Bad ("不是 junction 且里面有 {0:N1} MB 数据（应用重建了目录?）: {1}" -f ($bytes / 1MB), $j.src)
+        }
+        continue
+    }
     $t = ($i.Target -join ',')
     if (-not (Test-Path -LiteralPath $t)) { Bad ("目标目录不存在: " + $j.src + " -> " + $t); continue }
     if ($j.target -and $t -ne $j.target) { Warn ("指向变了: " + $j.src + " -> " + $t + "（规格写的是 " + $j.target + "）") }
@@ -106,13 +117,18 @@ if ($stale -eq 0) { Ok ("检查了 " + $hookFiles.Count + " 个 hooks.json，没
 
 # ── ④ claude-mem ──────────────────────────────────────────────────────────────
 Head "claude-mem 记忆库"
-$cmExe = Join-Path $ClaudeMemDir 'bin\claude-mem.exe'
-if (Test-Path -LiteralPath $cmExe) {
+$cmExe = $null
+foreach ($cand in @((Join-Path $ClaudeMemDir 'bin\claude-mem.exe'),
+                    (Join-Path $ClaudeMemDir 'local\bin\claude-mem.exe'),
+                    (Join-Path $ClaudeMemDir 'local\bin\claude-mem.cmd'))) {
+    if (Test-Path -LiteralPath $cand) { $cmExe = $cand; break }
+}
+if ($cmExe) {
     $status = & $cmExe status 2>&1 | Out-String
     if ($status -match 'Worker is running') {
         Ok ("worker 在跑: " + (($status -split "`n" | Where-Object { $_ -match 'PID|Port|Version' }) -join ' | ').Trim())
     } else { Bad "worker 没在跑" }
-} else { Warn ("没找到 worker 可执行文件: " + $cmExe) }
+} else { Warn ("没找到 worker 可执行文件（试过 bin\ 与 local\bin\）: " + $ClaudeMemDir) }
 
 function Get-Fp([string]$s) {
     if (-not $s) { return 'none' }
