@@ -22,6 +22,7 @@ import json
 import os
 import shutil
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS_DIR = os.path.join(ROOT, "skills")
@@ -42,6 +43,24 @@ def skill_dirs():
 
 
 def is_cli_backed(skill_dir):
+    """分发模型以 manifest.json 的 distribution 字段为准。
+
+    早先是靠「目录里有没有 package.json」隐式判断的——那种约定工具读不到、
+    也没人校验：给自包含技能顺手加一个 package.json，安装行为就变了。
+    现在字段写在清单里，与 check_skills.py 的校验口径一致。
+    """
+    manifest_path = os.path.join(skill_dir, "manifest.json")
+    if os.path.exists(manifest_path):
+        try:
+            with open(manifest_path, encoding="utf-8") as fh:
+                dist = json.load(fh).get("distribution")
+            if dist in ("self-contained", "cli-backed"):
+                return dist == "cli-backed"
+        except Exception:
+            pass
+    # 清单缺字段时退回旧判定，并提示补上
+    print("  [提示] %s 的 manifest.json 没有 distribution 字段，按有无 package.json 判定"
+          % os.path.basename(skill_dir))
     return os.path.exists(os.path.join(skill_dir, "package.json"))
 
 
@@ -86,6 +105,19 @@ def pick_targets(candidates, skills, all_agents):
     return picked
 
 
+def should_install(base, name, all_agents):
+    """这个技能该不该装进这个目录。
+
+    早先的逻辑是「目录里只要有任何一个技能，就把全部技能装进去」——
+    结果是：某个目录装过一个技能，另一个从没装过的技能也被塞了进去，
+    与文档里「不擅自往其它 agent 的目录里塞东西」的承诺相反。
+    现在按**技能**判断：这个技能已经装过 → 更新；没装过 → 只有 --all 才装。
+    """
+    if all_agents:
+        return True
+    return os.path.isdir(os.path.join(base, name))
+
+
 def compare(skill_dir, target_dir, rels):
     """比较仓库与本机在受管文件上的差异。"""
     only_repo, only_target, changed = [], [], []
@@ -119,6 +151,43 @@ def pull_skill(skill_dir, target_dir, rels):
         if parent and not os.path.isdir(parent):
             os.makedirs(parent)
         shutil.copyfile(src, dst)
+
+
+STATE_FILE = os.path.join(ROOT, "install-state.json")
+
+
+def load_state():
+    if not os.path.exists(STATE_FILE):
+        return {}
+    try:
+        with open(STATE_FILE, encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
+def save_state(state):
+    with open(STATE_FILE, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(state, fh, ensure_ascii=False, indent=2)
+        fh.write("\n")
+
+
+def record_install(base, name, version):
+    """记录「这个技能装到了哪些 agent 目录、什么版本、什么时候装的」。"""
+    state = load_state()
+    key = os.path.normpath(base).replace("\\", "/")
+    entry = state.setdefault(key, {})
+    entry[name] = {"version": version, "installedAt": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    save_state(state)
+
+
+def skill_version(skill_dir):
+    path = os.path.join(skill_dir, "manifest.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh).get("version", "")
+    except Exception:
+        return ""
 
 
 def main():
@@ -156,6 +225,9 @@ def main():
             target = os.path.join(base, name)
             rels = managed_files(skill_dir)
             mode = "CLI 支撑，只同步 %s" % ", ".join(rels) if is_cli_backed(skill_dir) else "整目录"
+            if not args.status and not args.pull and not should_install(base, name, args.all):
+                print("[%s] %s 未安装（该目录里没有它，不擅自塞进去；要装用 --all 或 --skill）" % (label, name))
+                continue
             if args.status:
                 if not os.path.isdir(target):
                     print("[%s] %s 未安装" % (label, name))
@@ -177,6 +249,7 @@ def main():
                         continue
                 os.makedirs(target, exist_ok=True)
                 install_skill(skill_dir, target, rels)
+                record_install(base, name, skill_version(skill_dir))
                 print("[%s] %s 已安装 %d 个文件（%s）" % (label, name, len(rels), mode))
             elif args.pull:
                 if not os.path.isdir(target):

@@ -70,6 +70,14 @@ agent-skills-kit/
 
 设计问题与改进方案的完整评审见 `docs/skill-design-review.md`。
 
+还有三条不写在 skill 里、但会影响到别人的约定：
+
+| 约定 | 说明 |
+| --- | --- |
+| `shared/` 不随技能分发 | 它是**维护者**用的规范（怎么写技能、脚本接口、Markdown 基线），不装进用户的技能目录。技能里要引用它时，写清"见仓库的 shared/"而不是依赖它存在 |
+| 领域校验要有夹具 | 领域校验器检查的是"这个技能产出的东西"。仓库里要有一个样例产物当夹具（`assets/` 下的模板，或 `tests/fixture/` 下的最小项目），否则它在 CI 里跑不到。没有夹具就在 `check_all.py` 的 `DOMAIN_SKIPPED` 里写明为什么跳过——**不要拿不相干的文件去凑数** |
+| 打包前先过校验 | `release.py` 会先跑 `check_skills.py`，不合规直接中止。发布出去的包不该再带结构性缺陷 |
+
 ## 改动技能的标准流程
 
 1. 在仓库内改 `skills/<技能名>/` 下的文件。
@@ -157,6 +165,7 @@ python scripts/release.py --check
 | 改了技能但 agent 没生效 | 技能列表在会话启动时确定 | 重启 agent |
 | `sync_skill.py --install` 报「已是最新」但内容不对 | 安装目录里有手工改动 | 先 `--status` 看差异，再 `--install` 覆盖 |
 | `release.py` 报版本不一致 | `manifest.json` 与 `package.json` 的 version 不同步 | 把两边改成同一个值 |
+| `release.py` 拒绝打包（校验未通过） | 仓库级校验没过：元信息不一致、SKILL.md 超行数、Markdown 结构问题 | 先跑 `npm run check`，按输出逐条修 |
 | `release.py` 拒绝打包「目标产物已存在」 | 同版本号的 zip 已经打过包了 | 先 bump `manifest.json`（带 `package.json` 的技能一起改）再重新打包；确实要原地重建才加 `--force` |
 | `release.py` 生成的哈希每次都变 | 有文件被临时改动 | 确认工作区干净后重跑；脚本已固定时间戳与排序，不应出现这种情况 |
 | `check_note.py` 报 `SEC-NUM` 误判 | 文档没用 X.Y 编号却混用了 | 脚本只在文档确实采用 X.Y 编号时才校验；用 `Phase N` 写法的文档不受影响 |

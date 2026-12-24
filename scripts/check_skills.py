@@ -155,8 +155,11 @@ def check_manifest(name, d):
                 err(skill_md, 1, "frontmatter.description 为空")
             if len(fm.get("description", "")) > 600:
                 warn(skill_md, 1, "frontmatter.description 超过 600 字符，模型每次都会带上它，建议精简")
-            if manifest.get("description") and fm.get("description") and fm["description"] != manifest["description"]:
-                warn(skill_md, 1, "frontmatter.description 与 manifest.description 不一致（两者都应存在，但不必逐字相同）")
+            # frontmatter 与 manifest 的 description 允许语言不同（见 shared/meta/skill-manifest.schema.md），
+            # 只约束长度——这两段话每次都会进上下文。
+            mdesc = manifest.get("description") or ""
+            if len(mdesc) > 400:
+                warn(mpath, 1, "manifest.description 超过 400 字符，建议精简")
         lines = read(skill_md).splitlines()
         if len(lines) > SKILL_MD_MAX_LINES:
             err(skill_md, len(lines), "SKILL.md 共 %d 行，超过 %d 行上限；细节请下沉到 references/"
@@ -164,9 +167,12 @@ def check_manifest(name, d):
         elif len(lines) > 180:
             warn(skill_md, len(lines), "SKILL.md 共 %d 行，建议压到 180 行以内（目标 ≤%d）"
                  % (len(lines), SKILL_MD_MAX_LINES))
-        # 必须有「相关资源」之类的索引段，方便模型按需加载
-        if "references/" not in read(skill_md) and "assets/" not in read(skill_md):
-            warn(skill_md, 1, "SKILL.md 没有引用 references/ 或 assets/，可能把手册写在了正文里")
+        # 必须有「相关资源」之类的索引段，方便模型按需加载；
+        # CLI 支撑技能只随包发 SKILL.md 与 manifest.json，没有 references/ 可引
+        if manifest.get("distribution") == "self-contained":
+            text = read(skill_md)
+            if "references/" not in text and "assets/" not in text:
+                warn(skill_md, 1, "SKILL.md 没有引用 references/ 或 assets/，可能把手册写在了正文里")
     return manifest
 
 

@@ -201,6 +201,7 @@ The SKILL.md format is portable by design — copy the folder into the directory
 Maintainer-facing docs — repository layout, release process, version rules, validation, troubleshooting — live in [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ```bash
+npm run check                             # repo structure + metadata + each skill's own checks
 npm test                                  # mmr test suite
 python scripts/release.py --check         # list what would be packaged
 python scripts/release.py                 # build dist/<skill>-<version>.zip + .sha256

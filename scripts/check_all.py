@@ -32,13 +32,11 @@ DOMAIN_CHECKS = {
     "md-note-writer": ("scripts/check_note.py",
                        ["assets/templates/tutorial.md", "assets/templates/concept.md"]),
     "project-iteration": ("scripts/check_brief.py", ["assets/brief-template.md"]),
+    "project-docs": ("scripts/check_docs.py", ["tests/fixture"]),
 }
 
-# 有意跳过的领域校验：说明为什么
-DOMAIN_SKIPPED = {
-    "project-docs": "check_docs.py 需要一个真实的项目目录（含 docs/），仓库里没有这样的夹具；"
-                    "它在本技能的 Phase 5 交付前自检时运行。",
-}
+# 有意跳过的领域校验：说明为什么（没有夹具就不要拿不相干的文件去凑数）
+DOMAIN_SKIPPED = {}
 
 
 def run(label, argv):
@@ -86,8 +84,10 @@ def main():
             argv = [sys.executable, spath]
             for t in targets:
                 tpath = os.path.join(d, t.replace("/", os.sep))
-                if os.path.exists(tpath):
-                    argv.append(tpath)
+                if not os.path.exists(tpath):
+                    continue
+                # 校验器收目录就传目录、收文件就传文件，这里按实际存在的东西传
+                argv.append(tpath)
             rc = run("%s · %s" % (name, script), argv)
             if rc != 0:
                 failed.append("%s/%s" % (name, script))

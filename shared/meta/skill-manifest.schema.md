@@ -23,7 +23,7 @@
 | `name` | ✅ | 必须与目录名一致；也是发布 tag 的前缀 |
 | `version` | ✅ | **技能版本的唯一来源**；带 `package.json` 的技能必须与 npm 包版本一致 |
 | `category` | ✅ | `大类 / 小类`，与根 README 的区块一致 |
-| `description` | ✅ | 机器读的一句话；与 `SKILL.md` frontmatter 的 description 内容不必逐字相同，但都要存在 |
+| `description` | ✅ | 机器读的一句话；与 `SKILL.md` frontmatter 的 description **语言可以不同**（frontmatter 面向模型用中文、manifest 面向工具用英文是允许的），但两者都必须存在、都要说清"这个技能做什么、什么时候用" |
 | `compat` | ✅ | 兼容的 agent，取自已验证的清单 |
 | `distribution` | ✅ | `self-contained`（整个目录随包分发）或 `cli-backed`（只发 SKILL.md 与 manifest.json，CLI 走 npm） |
 | `resources` | ✅ | 随包资源的清单；**列出的文件必须存在**，校验脚本会查 |

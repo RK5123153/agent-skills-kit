@@ -31,12 +31,29 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS_DIR = os.path.join(ROOT, "skills")
 DIST_DIR = os.path.join(ROOT, "dist")
+
+
+def preflight():
+    """打包前先跑仓库级校验：不合规的技能不允许发布。
+
+    校验的是「元信息一致 + 必备文件 + SKILL.md 体量 + Markdown 结构」，
+    与 npm run check 的第一层相同。
+    """
+    checker = os.path.join(ROOT, "scripts", "check_skills.py")
+    if not os.path.exists(checker):
+        return
+    print("=== 打包前校验 ===")
+    proc = subprocess.run([sys.executable, checker], cwd=ROOT)
+    if proc.returncode != 0:
+        print("仓库级校验未通过，已中止打包。先跑 npm run check 修好。")
+        sys.exit(proc.returncode)
 
 
 def skill_dirs():
@@ -231,6 +248,7 @@ def update_links(skill_name, version):
 
 
 def main():
+    preflight()
     ap = argparse.ArgumentParser(description="打技能发布件")
     ap.add_argument("--skill", default=None, help="只打某一个技能，默认全部")
     ap.add_argument("--check", action="store_true", help="只校验不产出")

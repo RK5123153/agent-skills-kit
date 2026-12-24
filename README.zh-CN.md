@@ -225,6 +225,7 @@ SKILL.md 格式本身就是可移植的：把目录复制进对应 agent 扫描�
 维护者文档 —— 仓库布局、发布流程、版本规则、校验与排障 —— 见 [CONTRIBUTING.md](./CONTRIBUTING.md)。
 
 ```bash
+npm run check                             # 仓库结构 + 元信息 + 各技能自己的校验
 npm test                                  # mmr 测试套件
 python scripts/release.py --check         # 列出将被打包的文件
 python scripts/release.py                 # 生成 dist/<技能>-<版本>.zip 与 .sha256

@@ -6,3 +6,6 @@ node_modules/
 dist/
 *.zip
 *.zip.sha256
+
+# 本机安装状态清单（不入库）
+install-state.json
