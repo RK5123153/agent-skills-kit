@@ -101,6 +101,32 @@
 
 链接：[README](./skills/project-iteration/README.md) · [SKILL.md](./skills/project-iteration/SKILL.md) · 下载 <!-- download:project-iteration -->
 
+### agent-env
+
+分类：Developer Tools / Agent Environment
+
+适用于：把多个编程 Agent 装到自定义 Windows 盘，**并且**让它们共用一份记忆——既不往系统盘写，
+也不丢掉让每个 Agent 各守规矩的那部分。
+
+agent-env 是**由模型按需启用**的能力：请求匹配描述时 Claude 自己加载它。
+它不是一套安装脚本，而是**布局模型 + claude-mem 接入手册 + 两个体检脚本**。
+
+亮点：
+
+- **四层保障，一个目标** —— 安装位置、环境变量、junction、工具自身的「配置目录」必须全部对齐；
+  其中两个指向别处，就是同一份数据裂成三份的成因。
+- **junction 排在安装之前** —— 先立好指路牌，安装器直接往目标盘写；顺序反了就要合并重复数据。
+- **网关 token 那个坑** —— 观察器不记了而 CLI 正常，几乎从来不是缺账号，
+  而是网关轮换了 token、`.env` 还留着旧的。钩子提示的 `/login` 是通用文案，走网关的人没那个账号。
+  附带的脚本比对 token 指纹，不打印明文。
+- **记忆两层，一行桥接** —— 共享知识进 claude-mem，身份与硬约束留在本地，
+  各 Agent 记忆文件顶部写一行指针指向共享库。
+- **专门抓静默故障** —— 钩子指向已搬走的目录时命令每次都失败却不报错：
+  那个 Agent 从来没被捕获，而所有体检全绿。
+- **可移植** —— 不含机器专属路径，脚本的路径都是参数。
+
+相关：[README](./skills/agent-env/README.zh-CN.md) · [SKILL.md](./skills/agent-env/SKILL.md) · 下载 <!-- download:agent-env -->
+
 ## 安装
 
 | # | 方式 | 适合 | 版本锁定 |
@@ -168,6 +194,18 @@ cp -r agent-skills-kit/skills/md-note-writer your-project/.claude/skills/
 git submodule add https://github.com/RK5123153/agent-skills-kit.git vendor/agent-skills-kit
 ln -s ../../vendor/agent-skills-kit/skills/md-note-writer .claude/skills/md-note-writer
 ```
+
+## 怎么选
+
+| 技能 | 什么时候用 | 不覆盖什么 | 与谁相邻 |
+| --- | --- | --- | --- |
+| `mmr` | 任务被供应商额度耗尽打断 | 真 bug、没计划的长时间等待 | —— |
+| `md-note-writer` | 把材料做成中文学习笔记 / 教程 / 速查表 | 项目文档 | `project-docs` |
+| `project-docs` | 建立或修复项目的 `docs/` 体系 | 一个人的笔记、变更日志 | `md-note-writer` |
+| `project-iteration` | 在既有代码库里做改动 | 从零新建项目、纯问答 | `project-docs` |
+| `agent-env` | 把 Agent 装到自定义盘、统一它们的记忆 | 写功能、写文档 | `project-iteration` |
+
+每个技能都在自己的 `SKILL.md` 里写明**什么时候不启用**，并指向该用的那个邻居。
 
 ## 兼容性
 

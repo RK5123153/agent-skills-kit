@@ -4,7 +4,7 @@
     "name": "RK5123153"
   },
   "metadata": {
-    "description": "面向 Claude Code 的 agent 技能集：额度耗尽自动续跑（mmr）+ 中文 Markdown 笔记制作（md-note-writer）+ 软件项目文档体系（project-docs）。",
+    "description": "面向 Claude Code 的 agent 技能集：额度耗尽自动续跑（mmr）+ 中文 Markdown 笔记制作（md-note-writer）+ 软件项目文档体系（project-docs）+ 既有项目迭代（project-iteration）+ 多 Agent 环境与统一记忆（agent-env）。",
     "version": "0.4.0"
   },
   "plugins": [
@@ -39,6 +39,15 @@
       "name": "project-iteration",
       "description": "在既有项目里做改动前先与开发者对齐需求：只读调研 → 对齐产物 → 明确确认 → 每个提交都可用的分批落地 → 逐批自验 → 交付说明。",
       "source": "./skills/project-iteration",
+      "strict": false,
+      "skills": [
+        "./"
+      ]
+    },
+    {
+      "name": "agent-env",
+      "description": "把多个 Agent 装到自定义目标盘，并让它们共享同一个 claude-mem 记忆库：数据布局、claude-mem 接入与凭据维护、中文语义检索、跨 Agent 的记忆分工。",
+      "source": "./skills/agent-env",
       "strict": false,
       "skills": [
         "./"

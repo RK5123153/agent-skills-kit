@@ -1,0 +1,30 @@
+{
+  "name": "agent-env",
+  "version": "1.0.0",
+  "category": "Developer Tools / Agent Environment",
+  "description": "在 Windows 上把多个 Agent（Claude Code / Codex / OpenCode / Cursor / MiniMax Code 等）装到自定义目标盘，并让它们共享同一个 claude-mem 记忆库：数据布局（junction 与环境变量）、claude-mem 的接入与凭据维护、中文语义检索，以及「跨 Agent 共享知识层、每台机器自留规矩层」的记忆分工。",
+  "compat": [
+    "claude-code",
+    "cursor",
+    "codex-cli",
+    "opencode"
+  ],
+  "distribution": "self-contained",
+  "resources": {
+    "references": [
+      "references/claude-mem.md",
+      "references/install-agents.md",
+      "references/layout-principles.md",
+      "references/memory-architecture.md",
+      "references/troubleshooting.md"
+    ],
+    "assets": [
+      "assets/env-vars.md",
+      "assets/junction-checklist.md"
+    ],
+    "scripts": [
+      "scripts/claude-mem-gateway-check.ps1",
+      "scripts/env-health-check.ps1"
+    ]
+  }
+}

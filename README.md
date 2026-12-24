@@ -84,6 +84,25 @@ Highlights:
 
 Links: [README](./skills/project-iteration/README.md) · [SKILL.md](./skills/project-iteration/SKILL.md) · Download <!-- download:project-iteration -->
 
+### agent-env
+
+Category: Developer Tools / Agent Environment
+
+Best for: putting several coding agents on a custom Windows drive **and** giving them one shared memory — without letting them write to the system drive, and without losing the rules that make each one behave.
+
+agent-env is a **model-invoked capability**: Claude loads it on its own when a request matches the description. It is not a setup script — it is a layout model, a claude-mem integration runbook, and two checkers.
+
+Highlights:
+
+- **Four layers, one target** — install location, environment variables, junctions and the tool's own config-directory setting must all point at the same directory; two of them pointing elsewhere is how one dataset splits into three.
+- **Junctions before installs** — redirect first and the installer writes straight to the target drive; the other order leaves duplicate data to merge by hand.
+- **The gateway-token trap** — when the observer stops recording while your CLI works fine, the cause is a **rotated gateway token** left in the memory store's `.env`, not a missing account. The `/login` hint is a generic message that does not apply to gateway users. A checker compares token fingerprints without printing them.
+- **Two memory layers, one bridge** — shared knowledge goes to claude-mem, identity and hard constraints stay local, and one line at the top of each agent's memory file points to the shared store.
+- **Silent failures are hunted down** — a hook pointing at a path you moved away from fails quietly: the agent is never captured while every health check stays green.
+- **Portable by design** — no machine-specific paths; the scripts take their paths as parameters.
+
+Links: [README](./skills/agent-env/README.md) · [SKILL.md](./skills/agent-env/SKILL.md) · Download <!-- download:agent-env -->
+
 ## Install
 
 | # | Method | Best for | Pinned version? |
@@ -151,6 +170,18 @@ cp -r agent-skills-kit/skills/md-note-writer your-project/.claude/skills/
 git submodule add https://github.com/RK5123153/agent-skills-kit.git vendor/agent-skills-kit
 ln -s ../../vendor/agent-skills-kit/skills/md-note-writer .claude/skills/md-note-writer
 ```
+
+## Which skill when
+
+| Skill | Use it when | Not for | Sits next to |
+| --- | --- | --- | --- |
+| `mmr` | a run got cut off by provider quota exhaustion | real bugs, long waits you did not schedule | — |
+| `md-note-writer` | turning material into a Chinese study note / tutorial / cheat sheet | project documentation | `project-docs` |
+| `project-docs` | establishing or repairing a project's `docs/` tree | notes for one person, changelogs | `md-note-writer` |
+| `project-iteration` | changing a codebase that already exists | greenfield projects, pure Q&A | `project-docs` |
+| `agent-env` | installing agents onto a custom drive, unifying their memory | building a feature, writing docs | `project-iteration` |
+
+Every skill states in its own `SKILL.md` when **not** to use it, and points at the neighbour that does.
 
 ## Compatibility
 
