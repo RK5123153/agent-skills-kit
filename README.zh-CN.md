@@ -24,7 +24,7 @@
 - **中断不丢状态** —— `Ctrl+C` 可随时中止等待，会话不丢；重跑就接上。
 - **不装技能也能用** —— `mmr resume` 独立可用，技能只是让 agent 更主动地想到它。
 
-链接：[README](./skills/mmr/README.md) · [SKILL.md](./skills/mmr/SKILL.md) · 下载 v0.2.1 .zip https://github.com/RK5123153/agent-skills-kit/releases/download/mmr-v0.2.1/mmr-0.2.1.zip
+链接：[README](./skills/mmr/README.md) · [SKILL.md](./skills/mmr/SKILL.md) · 下载 v0.3.0 .zip https://github.com/RK5123153/agent-skills-kit/releases/download/mmr-v0.3.0/mmr-0.3.0.zip
 
 ### md-note-writer
 
@@ -99,7 +99,7 @@
 - **不绑定技术栈** —— 语言、框架、前后端附加条款按项目形态叠加，
   发出去之前还有脚本校验产物结构。
 
-链接：[README](./skills/project-iteration/README.md) · [SKILL.md](./skills/project-iteration/SKILL.md) · 下载 <!-- download:project-iteration -->
+链接：[README](./skills/project-iteration/README.md) · [SKILL.md](./skills/project-iteration/SKILL.md) · 下载 v1.0.0 .zip https://github.com/RK5123153/agent-skills-kit/releases/download/project-iteration-v1.0.0/project-iteration-1.0.0.zip
 
 ### agent-env
 
@@ -125,7 +125,7 @@ agent-env 是**由模型按需启用**的能力：请求匹配描述时 Claude �
   那个 Agent 从来没被捕获，而所有体检全绿。
 - **可移植** —— 不含机器专属路径，脚本的路径都是参数。
 
-相关：[README](./skills/agent-env/README.zh-CN.md) · [SKILL.md](./skills/agent-env/SKILL.md) · 下载 <!-- download:agent-env -->
+相关：[README](./skills/agent-env/README.zh-CN.md) · [SKILL.md](./skills/agent-env/SKILL.md) · 下载 v1.0.0 .zip https://github.com/RK5123153/agent-skills-kit/releases/download/agent-env-v1.0.0/agent-env-1.0.0.zip
 
 ## 安装
 

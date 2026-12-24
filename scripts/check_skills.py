@@ -21,6 +21,8 @@
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -261,17 +263,67 @@ def check_release_state(skills):
                         "%s 尚未发布，根 README 的下载位应是未替换的标记 %s" % (name, marker))
             continue
 
+        tag = entry.get("tag") or ("%s-v%s" % (name, published))
+
         if vtuple(published) > vtuple(repo_version):
             err(path, 1, "%s 的已发布版本 %s 高于仓库版本 %s" % (name, published, repo_version))
         elif vtuple(published) == vtuple(repo_version):
-            warn(path, 1, "%s 已发布版本与仓库版本相同（都是 %s）；内容若已改，先 bump 再发布"
-                 % (name, repo_version))
+            # 版本号相同不代表内容相同——**发布之后又改过**才是真问题。
+            # 判据：技能的最近一次改动是不是发布 tag 的祖先；不是，说明发布后动了它。
+            if content_changed_after_release(name, tag):
+                warn(path, 1, "%s 在 %s 发布之后又改过内容：需要 bump 版本号重新发布"
+                     % (name, tag))
 
-        tag = entry.get("tag") or ("%s-v%s" % (name, published))
         for fn, text in readmes.items():
             if ("releases/download/%s/" % tag) not in text:
                 err(os.path.join(ROOT, fn), 1,
                     "%s 的下载链接与 release-state.json 不一致（应指向 tag %s）" % (name, tag))
+        # 内部一致还不够：链接背后必须真的有 release。
+        # 本仓库踩过这个坑——README 里的下载链接写得很齐，GitHub 上却一个 release 都没有。
+        if not check_release_exists(tag):
+            err(path, 1, "%s 标为已发布（%s），但 GitHub 上找不到这个 release；链接是死链" % (name, tag))
+
+
+def content_changed_after_release(skill_name, tag):
+    """这个技能在发布 tag 之后又改过吗？
+
+    判据：技能的最近一次提交是不是该 tag 的祖先。是 → 发布时包含了这批改动；否 → 发布后又动了它。
+    git 不可用或查不到时返回 False（不因为环境问题误报）。
+    """
+    if not shutil.which("git"):
+        return False
+    try:
+        tag_commit = subprocess.run(["git", "rev-list", "-n", "1", tag],
+                                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60).stdout.strip()
+        if not tag_commit:
+            return False
+        skill_commit = subprocess.run(
+            ["git", "log", "-1", "--format=%H", "--", "skills/%s" % skill_name],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60).stdout.strip()
+        if not skill_commit:
+            return False
+        if skill_commit == tag_commit:
+            return False
+        proc = subprocess.run(["git", "merge-base", "--is-ancestor", skill_commit, tag_commit],
+                              capture_output=True, timeout=60)
+        return proc.returncode != 0
+    except Exception:
+        return False
+
+
+def check_release_exists(tag):
+    """GitHub 上这个 tag 的 release 真的存在吗？
+
+    用 gh 查；gh 不可用或没网时返回 True（跳过），不因为环境问题误报。
+    """
+    if not shutil.which("gh"):
+        return True
+    try:
+        proc = subprocess.run(["gh", "release", "view", tag],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+        return proc.returncode == 0
+    except Exception:
+        return True
 
 
 def check_root_readme(skills):
@@ -493,7 +545,11 @@ def check_cross_references(skills):
 
 
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith("-")]
+    argv = sys.argv[1:]
+    # 发布态检查可以单独跳过：发布**之前**它必然不一致（链接还是标记、状态还没更新），
+    # 这类错误由发布动作本身解决，不该拦住打包。发布完再跑一次完整校验即可复核。
+    skip_release_state = "--skip-release-state" in argv
+    args = [a for a in argv if not a.startswith("-")]
     scope = set()
     for a in args:
         scope.add(os.path.basename(a.rstrip("/\\")))
@@ -508,7 +564,8 @@ def main():
     if not scope:
         check_marketplace(skills)
         check_root_readme(skills)
-        check_release_state(skills)
+        if not skip_release_state:
+            check_release_state(skills)
         check_readme_parity(skills)
     check_shared_not_referenced(skills)
     for path in md_files(scope):

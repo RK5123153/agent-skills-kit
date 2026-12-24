@@ -1,6 +1,6 @@
 {
   "name": "project-docs",
-  "version": "1.1.0",
+  "version": "1.0.0",
   "category": "Documentation / Project Docs",
   "description": "Establish and maintain a docs/ system for a software project: the root README is the storefront, docs/ holds second-level subdirectories, and docs/README.md is the single index kept in two-way sync with disk. Generate what can be generated; hand-written prose only covers what no generator can produce.",
   "compat": [

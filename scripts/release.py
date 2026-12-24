@@ -50,7 +50,7 @@ def preflight():
     if not os.path.exists(checker):
         return
     print("=== 打包前校验 ===")
-    proc = subprocess.run([sys.executable, checker], cwd=ROOT)
+    proc = subprocess.run([sys.executable, checker, "--skip-release-state"], cwd=ROOT)
     if proc.returncode != 0:
         print("仓库级校验未通过，已中止打包。先跑 npm run check 修好。")
         sys.exit(proc.returncode)
@@ -229,7 +229,8 @@ def update_links(skill_name, version):
         if not os.path.exists(root_readme):
             continue
         text = read_text(root_readme)
-        new = text.replace(marker, url)
+        # 替换后的形态与「已发布」那一行保持一致：Download v1.0.0 .zip <URL>
+        new = text.replace(marker, "v%s .zip %s" % (version, url))
         new = refresh_versioned_links(new, skill_name, version, url)
         if new != text:
             write_text(root_readme, new)
@@ -281,6 +282,8 @@ def main():
     ap.add_argument("--check", action="store_true", help="只校验不产出")
     ap.add_argument("--force", action="store_true",
                     help="允许覆盖同版本号的既有产物（默认拒绝）")
+    ap.add_argument("--relink", action="store_true",
+                    help="只刷新下载链接与 release-state.json，不重新打包")
     args = ap.parse_args()
 
     skills = skill_dirs()
@@ -300,6 +303,12 @@ def main():
     for name, skill_dir in skills:
         version = skill_version(name, skill_dir)
         files = collect_files(skill_dir)
+        if args.relink:
+            changed = update_links(name, version)
+            update_release_state(name, version)
+            print("[%s] v%s → 只刷新链接与发布状态（改动了 %s）" % (
+                name, version, ", ".join(changed) if changed else "无"))
+            continue
         if args.check:
             print("[%s] v%s，%d 个文件" % (name, version, len(files)))
             for rel, _ in files:

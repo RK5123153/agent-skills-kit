@@ -88,4 +88,4 @@ python skills/project-iteration/scripts/check_brief.py <brief.md>
 | `references/escalation.md` | Any phase | Stop signals, tasks that need prerequisites, when a human must take over |
 | `scripts/check_brief.py` | Phase 2 | Ten checks: required sections, scope split, acceptance items, open questions, commit blocks, placeholders, leftovers, execution wording, handover wording, recorded discrepancies |
 
-Download: <!-- download-link -->
+Download: https://github.com/RK5123153/agent-skills-kit/releases/download/project-iteration-v1.0.0/project-iteration-1.0.0.zip

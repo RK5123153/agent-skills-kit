@@ -24,7 +24,7 @@ Highlights:
 - **Interrupt-safe** — `Ctrl+C` aborts a pending wait without losing the session; re-running picks up where it stopped.
 - **Runs without installing the skill** — `mmr resume` works on its own; the skill only makes the agent proactive about using it.
 
-Links: [README](./skills/mmr/README.md) · [SKILL.md](./skills/mmr/SKILL.md) · Download v0.2.1 .zip https://github.com/RK5123153/agent-skills-kit/releases/download/mmr-v0.2.1/mmr-0.2.1.zip
+Links: [README](./skills/mmr/README.md) · [SKILL.md](./skills/mmr/SKILL.md) · Download v0.3.0 .zip https://github.com/RK5123153/agent-skills-kit/releases/download/mmr-v0.3.0/mmr-0.3.0.zip
 
 ### md-note-writer
 
@@ -82,7 +82,7 @@ Highlights:
 - **Scope is a contract** — the changed-file list must match the "must do" list; drive-by refactors, new dependencies and unrequested commits are out of bounds.
 - **Stack-agnostic** — per-language, per-framework and frontend/backend clauses stack onto the brief, plus a validator that checks the brief's structure before it is sent.
 
-Links: [README](./skills/project-iteration/README.md) · [SKILL.md](./skills/project-iteration/SKILL.md) · Download <!-- download:project-iteration -->
+Links: [README](./skills/project-iteration/README.md) · [SKILL.md](./skills/project-iteration/SKILL.md) · Download v1.0.0 .zip https://github.com/RK5123153/agent-skills-kit/releases/download/project-iteration-v1.0.0/project-iteration-1.0.0.zip
 
 ### agent-env
 
@@ -101,7 +101,7 @@ Highlights:
 - **Silent failures are hunted down** — a hook pointing at a path you moved away from fails quietly: the agent is never captured while every health check stays green.
 - **Portable by design** — no machine-specific paths; the scripts take their paths as parameters.
 
-Links: [README](./skills/agent-env/README.md) · [SKILL.md](./skills/agent-env/SKILL.md) · Download <!-- download:agent-env -->
+Links: [README](./skills/agent-env/README.md) · [SKILL.md](./skills/agent-env/SKILL.md) · Download v1.0.0 .zip https://github.com/RK5123153/agent-skills-kit/releases/download/agent-env-v1.0.0/agent-env-1.0.0.zip
 
 ## Install
 

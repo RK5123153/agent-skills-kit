@@ -88,4 +88,4 @@ python skills/project-iteration/scripts/check_brief.py <对齐产物.md>
 | `references/escalation.md` | 任何阶段 | 停手信号、需要前置条件的任务、何时交回人工 |
 | `scripts/check_brief.py` | Phase 2 | 十项检查：必需小节、范围两栏、验收条目、待确认问题、提交块、占位符、残留、执行方式措辞、交付说明措辞、现状里的差异记录 |
 
-下载：<!-- download-link -->
+下载：https://github.com/RK5123153/agent-skills-kit/releases/download/project-iteration-v1.0.0/project-iteration-1.0.0.zip
