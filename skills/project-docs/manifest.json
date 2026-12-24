@@ -8,5 +8,28 @@
     "cursor",
     "codex-cli",
     "opencode"
-  ]
+  ],
+  "distribution": "self-contained",
+  "resources": {
+    "references": [
+      "references/api-docs.md",
+      "references/artifacts.md",
+      "references/indexing.md",
+      "references/phases.md",
+      "references/principles.md",
+      "references/structure.md"
+    ],
+    "assets": [
+      "assets/doc-templates/adr.md",
+      "assets/doc-templates/api.md",
+      "assets/doc-templates/architecture.md",
+      "assets/doc-templates/manual.md",
+      "assets/doc-templates/stack.md",
+      "assets/index-template.md"
+    ],
+    "scripts": [
+      "scripts/check_docs.py",
+      "scripts/sync_index.py"
+    ]
+  }
 }

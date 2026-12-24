@@ -8,5 +8,21 @@
     "cursor",
     "codex-cli",
     "opencode"
-  ]
+  ],
+  "distribution": "self-contained",
+  "resources": {
+    "references": [
+      "references/batch-plan.md",
+      "references/brief-writing.md",
+      "references/escalation.md",
+      "references/question-bank.md",
+      "references/stack-clauses.md"
+    ],
+    "assets": [
+      "assets/brief-template.md"
+    ],
+    "scripts": [
+      "scripts/check_brief.py"
+    ]
+  }
 }

@@ -8,5 +8,7 @@
     "cursor",
     "codex-cli",
     "opencode"
-  ]
+  ],
+  "distribution": "cli-backed",
+  "resources": {}
 }

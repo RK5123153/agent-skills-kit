@@ -8,5 +8,27 @@
     "cursor",
     "codex-cli",
     "opencode"
-  ]
+  ],
+  "distribution": "self-contained",
+  "resources": {
+    "references": [
+      "references/phases.md",
+      "references/spec.md",
+      "references/types/type-concept.md",
+      "references/types/type-deploy.md",
+      "references/types/type-principle.md",
+      "references/types/type-reference.md",
+      "references/types/type-tutorial.md"
+    ],
+    "assets": [
+      "assets/templates/concept.md",
+      "assets/templates/deploy.md",
+      "assets/templates/principle.md",
+      "assets/templates/reference.md",
+      "assets/templates/tutorial.md"
+    ],
+    "scripts": [
+      "scripts/check_note.py"
+    ]
+  }
 }
