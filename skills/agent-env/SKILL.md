@@ -17,8 +17,7 @@ description: 在 Windows 上把 Claude Code / Codex / OpenCode / Cursor / MiniMa
 - 「claude-mem 为什么不记了」「观察器报错」「搜不准」
 - 「想让所有 Agent 共用一份记忆」「换个 Agent 就失忆」
 
-不启用：单个 Agent 的功能开发；项目文档体系（用 `project-docs`）；学习笔记与教程（用 `md-note-writer`）；
-既有代码库里的改动（用 `project-iteration`）。
+不启用：单个 Agent 的功能开发；项目文档体系（`project-docs`）；学习笔记（`md-note-writer`）；既有代码库里的改动（`project-iteration`）。
 
 ## 核心结论（先看这个）
 
@@ -30,7 +29,7 @@ description: 在 Windows 上把 Claude Code / Codex / OpenCode / Cursor / MiniMa
 | 记忆两层 | **知识层**（跨 Agent 共享）归 claude-mem；**规矩层**（身份、硬约束）留在各自 MEMORY.md |
 | 两个体检脚本 | `env-health-check.ps1` 查布局与记忆库；`claude-mem-gateway-check.ps1` 查观察器凭据 |
 
-一句话记住最关键的那条：**观察器不写记忆时，八成是网关 token 轮换了，不是缺账号。**
+一句话记住最关键的那条：**观察器不写记忆，八成是网关 token 轮换了，不是缺账号。**
 
 ## 三条铁律
 
@@ -96,12 +95,13 @@ junction 不合并目录：目标里已有内容时，老路径那份仍留在�
 ### 1.3 关掉占用目录的程序【人工】
 
 junction 会**改名**原目录，被占用的目录改名会报「拒绝访问」。VS Code、JetBrains 全家、
-桌面客户端、正在跑的 Agent 会话都要先完全退出。这一步需要人来操作，脚本应停下来提醒。
+桌面客户端、正在跑的 Agent 会话都要先完全退出——这一步要人来操作，脚本应停下来提醒。
 
 ## Phase 2 —— 装工具链与 Agent
 
 - **CLI 类 Agent**（Claude Code / Codex / Gemini / OpenCode / grok / dsh…）都是 npm 包，
   装到哪儿由 **npm 全局目录**决定：`.npmrc` 的 `prefix` 与 `NPM_CONFIG_PREFIX` 写同一个值。
+
 - **桌面应用**由安装器决定，**装的时候就要选路径**；装完才发现落在系统盘，要么卸载重装，
   要么把用户数据搬到目标盘再留 junction。
 - **不是 npm 包的**自带安装目录变量，装之前设好。
@@ -144,15 +144,16 @@ npx claude-mem restart
 
 ### 3.3 逐个 Agent 接入
 
-每个 Agent 的接入方式不同（原生钩子 / 插件 / 只有 MCP / 转录监听），
 **能不能写入（捕获会话）**和**能不能检索（读中央库）**是两件事——
-有些客户端没有钩子，就只能读不能写。逐个 Agent 的产物路径与写法见 `references/claude-mem.md`。
+有些客户端没有钩子，就只能读不能写。逐个 Agent 的接入方式、产物路径与写法见
+`references/claude-mem.md` 第五节。
 
 ### 3.4 中文向量与阈值
 
 内置的向量模型是英文模型，中文语料下基本搜不准；有 OpenAI 兼容的 embeddings 端点就换掉它。
 换完必须**重建 collection**（维度变了），源数据在 SQLite 里，worker 会自动回填。
 检索阈值 `CLAUDE_MEM_SEARCH_MAX_DISTANCE` 定在 0.6 附近，换向量模型后要重新标定。
+（细节与六个坑见 `references/claude-mem.md` 第六节）
 
 ## Phase 4 —— 划清记忆分工
 
@@ -194,7 +195,6 @@ claude-mem 的 worker 与凭据指纹、记忆库在不在长、文档引用的�
 | `references/claude-mem.md` | Phase 3 | 接入全流程、逐个 Agent 的产物、向量模型、阈值 |
 | `references/memory-architecture.md` | Phase 4 | 两层分工、桥怎么搭、覆盖缺口、成本与边界 |
 | `references/troubleshooting.md` | 出问题时 | 按症状查原因与修法 |
-| `assets/env-vars.md` | Phase 1 | 环境变量清单模板 |
-| `assets/junction-checklist.md` | Phase 1 | junction 清单模板与建法 |
+| `assets/*.md` | Phase 1 | `env-vars` 环境变量清单模板；`junction-checklist` junction 清单与建法 |
 | `scripts/*.ps1` | 验收时 / 观察器异常时 | `env-health-check` 查布局与记忆库；`claude-mem-gateway-check` 查网关凭据（只出指纹，不出明文） |
 | `manifest.json` | 需要被其它工具识别时 | 机器可读清单：名称、版本、分类、兼容性、分发模型、资源 |
