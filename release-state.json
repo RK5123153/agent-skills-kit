@@ -1,0 +1,27 @@
+{
+  "mmr": {
+    "published": "0.2.1",
+    "tag": "mmr-v0.2.1",
+    "url": "https://github.com/RK5123153/agent-skills-kit/releases/download/mmr-v0.2.1/mmr-0.2.1.zip"
+  },
+  "md-note-writer": {
+    "published": "1.0.0",
+    "tag": "md-note-writer-v1.0.0",
+    "url": "https://github.com/RK5123153/agent-skills-kit/releases/download/md-note-writer-v1.0.0/md-note-writer-1.0.0.zip"
+  },
+  "project-docs": {
+    "published": "1.0.0",
+    "tag": "project-docs-v1.0.0",
+    "url": "https://github.com/RK5123153/agent-skills-kit/releases/download/project-docs-v1.0.0/project-docs-1.0.0.zip"
+  },
+  "project-iteration": {
+    "published": null,
+    "tag": null,
+    "url": null
+  },
+  "agent-env": {
+    "published": null,
+    "tag": null,
+    "url": null
+  }
+}

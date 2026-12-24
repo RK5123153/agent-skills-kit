@@ -10,12 +10,8 @@ description: 在 Windows 上把 Claude Code / Codex / OpenCode / Cursor / MiniMa
 
 ## 适用场景
 
-用户说这些话时启用：
-
-- 「把这些 Agent 都装到 D 盘 / E 盘，C 盘别越涨越大」
-- 「装完还是往 C 盘写」「数据搬家没搬干净」
-- 「claude-mem 为什么不记了」「观察器报错」「搜不准」
-- 「想让所有 Agent 共用一份记忆」「换个 Agent 就失忆」
+用户说这些话时启用：「把这些 Agent 都装到 D 盘 / E 盘，C 盘别越涨越大」「装完还是往 C 盘写」
+「claude-mem 为什么不记了」「搜不准」「想让所有 Agent 共用一份记忆」「换个 Agent 就失忆」。
 
 不启用：单个 Agent 的功能开发；项目文档体系（`project-docs`）；学习笔记（`md-note-writer`）；既有代码库里的改动（`project-iteration`）。
 
@@ -61,14 +57,9 @@ Phase 4  划清记忆分工            4.1 知识层→claude-mem  4.2 规矩层
 2. **空间够不够**。Agent CLI 加依赖缓存，几十 GB 起；桌面应用另算。
 3. **系统盘上还留着什么**。搬之前先量：哪些是数据（该搬）、哪些是程序（该重装到目标盘）。
 
-标准布局（一种可行解，不是唯一解）：
-
-```text
-$TARGET\<deploy-package>\
-├── apps\     桌面应用与 IDE        ├── data\    每个 Agent 一个子目录
-├── npm\      npm 全局（CLI 落这里） ├── cache\  npm / uv 等缓存
-└── bin\      自己写的脚本           └── local\  uvx / node 等用户级工具
-```
+标准布局（一种可行解，不是唯一解）：部署包根下分 `apps`（桌面应用）、`data`（每个 Agent 一个子目录）、
+`npm`（CLI 程序本体落这里）、`cache`、`bin`（自己的脚本）、`local`。完整目录树见
+`references/layout-principles.md` 第四节。
 
 **为什么程序和数据要分开两个目录**：程序本体由包管理器决定落点（npm 的 `prefix`），
 数据由各 Agent 自己的规则决定（环境变量或配置文件）。混在一起时，"升级装到了哪儿"和
@@ -177,14 +168,8 @@ claude-mem 的 worker 与凭据指纹、记忆库在不在长、文档引用的�
 
 ## 常见误用
 
-| 现象 | 原因 | 改法 |
-| --- | --- | --- |
-| 装完还是往系统盘写 | junction 晚于安装，或程序不认环境变量 | 先建链接再装；程序不认就走 junction |
-| 观察器不写记忆，CLI 却正常 | 网关 token 轮换，`.env` 是旧的 | `claude-mem-gateway-check.ps1` → `env-restore` → `restart` |
-| 某个 Agent 从没被捕获 | 它的钩子写死了已搬走的旧路径 | 改成当前插件目录；手动跑一次钩子验证 |
-| 换个 Agent 就失忆 | 规矩和历史混在一个文件里 | 知识层进 claude-mem，规矩层留本地，桥用一行指针 |
-
-完整症状表见 `references/troubleshooting.md`。
+四类最常踩的：装完还是往系统盘写、观察器不写记忆、某个 Agent 从没被捕获、换个 Agent 就失忆。
+现象与改法见 `references/troubleshooting.md`。
 
 ## 相关资源
 

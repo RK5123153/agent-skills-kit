@@ -10,5 +10,8 @@
     "opencode"
   ],
   "distribution": "cli-backed",
-  "resources": {}
+  "resources": {},
+  "verified": [
+    "claude-code"
+  ]
 }

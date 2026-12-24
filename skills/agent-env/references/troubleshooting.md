@@ -32,6 +32,18 @@ pwsh -File <skill>/scripts/claude-mem-gateway-check.ps1     # 观察器凭据
 
 ---
 
+## 四类最常见的症状
+
+| --- | --- | --- |
+| 装完还是往系统盘写 | junction 晚于安装，或程序不认环境变量 | 先建链接再装；程序不认就走 junction |
+| 观察器不写记忆，CLI 却正常 | 网关 token 轮换，`.env` 是旧的 | `claude-mem-gateway-check.ps1` → `env-restore` → `restart` |
+| 某个 Agent 从没被捕获 | 它的钩子写死了已搬走的旧路径 | 改成当前插件目录；手动跑一次钩子验证 |
+| 换个 Agent 就失忆 | 规矩和历史混在一个文件里 | 知识层进 claude-mem，规矩层留本地，桥用一行指针 |
+
+完整表见上文；修法在对应章节里。
+
+---
+
 ## 二、环境与布局
 
 | 症状 | 原因 | 怎么修 |

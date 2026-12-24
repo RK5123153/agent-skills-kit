@@ -30,6 +30,7 @@ ROOT_READMES = ["README.md", "README.zh-CN.md"]
 
 REQUIRED_MANIFEST_FIELDS = ["name", "version", "category", "description", "compat", "distribution"]
 VALID_DISTRIBUTION = ("self-contained", "cli-backed")
+KNOWN_AGENTS = ("claude-code", "cursor", "codex-cli", "opencode", "gemini-cli", "copilot-cli")
 SKILL_MD_MAX_LINES = 200
 
 errors = []
@@ -114,6 +115,18 @@ def check_manifest(name, d):
     compat = manifest.get("compat")
     if not isinstance(compat, list) or not compat:
         err(mpath, 1, "compat 必须是非空数组")
+    verified = manifest.get("verified")
+    if verified is None:
+        err(mpath, 1, "缺少 verified 字段（实测过的 agent；compat 是声称兼容，verified 是真的跑过）")
+    elif not isinstance(verified, list):
+        err(mpath, 1, "verified 必须是数组")
+    else:
+        for v in verified:
+            if v not in compat:
+                err(mpath, 1, "verified 里的 %s 不在 compat 里（声称兼容的集合必须包含实测过的）" % v)
+        unknown = [c for c in compat if c not in KNOWN_AGENTS]
+        if unknown:
+            err(mpath, 1, "compat 里有未登记的 agent: %s" % ", ".join(unknown))
     # 分发模型必须与实际文件一致
     has_pkg = os.path.exists(os.path.join(d, "package.json"))
     dist = manifest.get("distribution")
@@ -199,6 +212,66 @@ def check_marketplace(skills):
     for pname in plugins:
         if not os.path.isdir(os.path.join(SKILLS_DIR, pname)):
             err(MARKETPLACE, 1, "marketplace.json 登记了不存在的技能: %s" % pname)
+
+
+def vtuple(v):
+    """把版本号拆成可比较的元组：1.2.3 → (1, 2, 3)。"""
+    out = []
+    for part in str(v).split("."):
+        try:
+            out.append(int(part))
+        except ValueError:
+            out.append(0)
+    return tuple(out)
+
+
+def check_release_state(skills):
+    """发布态：仓库版本、已发布版本、根 README 的下载链接必须对得上。
+
+    过去「仓库领先于发布」这件事只藏在链接里——读者点下去拿到的是旧版，
+    维护者也看不出来。这里把它变成结构化的一处记录，并强制三处一致。
+    """
+    path = os.path.join(ROOT, "release-state.json")
+    if not os.path.exists(path):
+        err(path, 1, "缺少 release-state.json（记录每个技能已发布到哪一版）")
+        return
+    try:
+        state = json.loads(read(path))
+    except Exception as exc:
+        err(path, 1, "release-state.json 解析失败: %s" % exc)
+        return
+
+    readmes = {fn: read(os.path.join(ROOT, fn)) for fn in ROOT_READMES if os.path.exists(os.path.join(ROOT, fn))}
+
+    for name, d in skills:
+        if name not in state:
+            err(path, 1, "release-state.json 里没有登记技能: %s" % name)
+            continue
+        entry = state[name] or {}
+        published = entry.get("published")
+        manifest = json.loads(read(os.path.join(d, "manifest.json")))
+        repo_version = manifest.get("version", "")
+
+        if published is None:
+            # 没发布过：根 README 的下载位必须还是未替换的标记
+            marker = "<!-- download:%s -->" % name
+            for fn, text in readmes.items():
+                if marker not in text:
+                    err(os.path.join(ROOT, fn), 1,
+                        "%s 尚未发布，根 README 的下载位应是未替换的标记 %s" % (name, marker))
+            continue
+
+        if vtuple(published) > vtuple(repo_version):
+            err(path, 1, "%s 的已发布版本 %s 高于仓库版本 %s" % (name, published, repo_version))
+        elif vtuple(published) == vtuple(repo_version):
+            warn(path, 1, "%s 已发布版本与仓库版本相同（都是 %s）；内容若已改，先 bump 再发布"
+                 % (name, repo_version))
+
+        tag = entry.get("tag") or ("%s-v%s" % (name, published))
+        for fn, text in readmes.items():
+            if ("releases/download/%s/" % tag) not in text:
+                err(os.path.join(ROOT, fn), 1,
+                    "%s 的下载链接与 release-state.json 不一致（应指向 tag %s）" % (name, tag))
 
 
 def check_root_readme(skills):
@@ -341,6 +414,57 @@ def check_links(path):
             err(path, line, "链接指向不存在的文件: %s" % target)
 
 
+def heading_levels(text):
+    """标题的层级序列，用于比对中英文档的结构。"""
+    return [(len(m.group(1)), m.group(2).strip())
+            for m in re.finditer(r"^(#{1,6})\s+(.+)$", text, re.M)]
+
+
+def check_readme_parity(skills):
+    """中英两份 README 的**结构**必须一致：文字可以不同，骨架不能不同。"""
+    en = os.path.join(ROOT, "README.md")
+    zh = os.path.join(ROOT, "README.zh-CN.md")
+    if os.path.exists(en) and os.path.exists(zh):
+        en_skill_sections = re.findall(r"^###\s+(\S+)\s*$", read(en), re.M)
+        zh_skill_sections = re.findall(r"^###\s+(\S+)\s*$", read(zh), re.M)
+        if en_skill_sections != zh_skill_sections:
+            err(zh, 1, "中英根 README 的技能区块顺序不一致：\n  EN: %s\n  ZH: %s"
+                % (", ".join(en_skill_sections), ", ".join(zh_skill_sections)))
+        # 选择地图的技能顺序
+        for fn in ("README.md", "README.zh-CN.md"):
+            text = read(os.path.join(ROOT, fn))
+            m = re.search(r"^\|\s*`(?:[a-z-]+)`\s*\|.*$", text, re.M)
+        en_map = re.findall(r"^\|\s*`([a-z-]+)`\s*\|", read(en), re.M)
+        zh_map = re.findall(r"^\|\s*`([a-z-]+)`\s*\|", read(zh), re.M)
+        if en_map != zh_map:
+            err(zh, 1, "中英根 README 的选择地图内容不一致：\n  EN: %s\n  ZH: %s"
+                % (", ".join(en_map), ", ".join(zh_map)))
+
+    for name, d in skills:
+        a = os.path.join(d, "README.md")
+        b = os.path.join(d, "README.zh-CN.md")
+        if not (os.path.exists(a) and os.path.exists(b)):
+            continue
+        la = [lv for lv, _ in heading_levels(read(a))]
+        lb = [lv for lv, _ in heading_levels(read(b))]
+        if la != lb:
+            err(b, 1, "%s 的中英 README 标题结构不一致：\n  EN: %s\n  ZH: %s" % (name, la, lb))
+
+
+def check_shared_not_referenced(skills):
+    """shared/ 不随技能分发，技能正文里引用它会让用户机器上找不到。"""
+    for name, d in skills:
+        for base, dirs, files in os.walk(d):
+            dirs[:] = [x for x in dirs if not x.startswith(".")]
+            for fn in files:
+                if not fn.endswith(".md"):
+                    continue
+                p = os.path.join(base, fn)
+                for m in re.finditer(r"shared/[a-z-]+/[a-z-]+\.md", read(p)):
+                    err(p, read(p)[: m.start()].count("\n") + 1,
+                        "技能正文引用了 shared/ 的文件（它不随技能分发）：%s" % m.group(0))
+
+
 def check_cross_references(skills):
     """技能之间互相引用时，被引用的技能必须存在。"""
     for name, d in skills:
@@ -384,6 +508,9 @@ def main():
     if not scope:
         check_marketplace(skills)
         check_root_readme(skills)
+        check_release_state(skills)
+        check_readme_parity(skills)
+    check_shared_not_referenced(skills)
     for path in md_files(scope):
         check_markdown(path)
         check_links(path)

@@ -74,7 +74,7 @@ agent-skills-kit/
 
 | 约定 | 说明 |
 | --- | --- |
-| `shared/` 不随技能分发 | 它是**维护者**用的规范（怎么写技能、脚本接口、Markdown 基线），不装进用户的技能目录。技能里要引用它时，写清"见仓库的 shared/"而不是依赖它存在 |
+| `shared/` 不随技能分发 | 它是**维护者**用的规范（怎么写技能、脚本接口、Markdown 基线），不装进用户的技能目录。校验器会**拦住**技能正文里对 `shared/` 的路径引用——真要引用某段内容，就把它复制进该技能的 `references/` |
 | 领域校验要有夹具 | 领域校验器检查的是"这个技能产出的东西"。仓库里要有一个样例产物当夹具（`assets/` 下的模板，或 `tests/fixture/` 下的最小项目），否则它在 CI 里跑不到。没有夹具就在 `check_all.py` 的 `DOMAIN_SKIPPED` 里写明为什么跳过——**不要拿不相干的文件去凑数** |
 | 打包前先过校验 | `release.py` 会先跑 `check_skills.py`，不合规直接中止。发布出去的包不该再带结构性缺陷 |
 
@@ -105,16 +105,21 @@ agent-skills-kit/
 ## 发布流程
 
 ```bash
-# 1. 确认将要打包的文件（两个技能一起列出）
+# 1. 确认将要打包的文件（所有技能一起列出）；这一步也会先跑仓库级校验
 python scripts/release.py --check
 
-# 2. 打包 + 生成 SHA-256 + 改写 README 里的下载链接
+# 2. 打包 + 生成 SHA-256 + 改写 README 里的下载链接 + 更新 release-state.json
 python scripts/release.py
 
 # 3. 核对产物
-sha256sum -c dist/md-note-writer-1.0.0.zip.sha256
-unzip -l dist/md-note-writer-1.0.0.zip
+sha256sum -c dist/md-note-writer-1.1.0.zip.sha256
+unzip -l dist/md-note-writer-1.1.0.zip
 ```
+
+**打包顺序**：内容改了就先 bump `manifest.json` 的版本号，再打包。
+`release.py` 会拒绝用同一个版本号重打——那等于篡改已发布的不可变产物。
+仓库根的 `release-state.json` 记录每个技能已发布到哪一版，打包后自动更新；
+校验器会检查它与仓库版本、根 README 的下载链接三处一致。
 
 **同一个版本号不会被打第二次。** 目标 zip 已经存在时脚本会拒绝打包并以非零码退出——同版本号
 原地重打会改变字节，等于篡改已发布的不可变产物（下载链接早就钉在 `<技能名>-v<版本>` 这个 tag 上了）。

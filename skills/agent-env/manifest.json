@@ -26,5 +26,8 @@
       "scripts/claude-mem-gateway-check.ps1",
       "scripts/env-health-check.ps1"
     ]
-  }
+  },
+  "verified": [
+    "claude-code"
+  ]
 }

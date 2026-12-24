@@ -247,6 +247,33 @@ def update_links(skill_name, version):
     return changed
 
 
+STATE_FILE = os.path.join(ROOT, "release-state.json")
+
+
+def update_release_state(name, version):
+    """打包成功后记录「这个技能已发布到哪一版」。
+
+    这份状态是入库的：它让「仓库领先于发布」变成显式的一行，
+    而不是只藏在根 README 的下载链接里（读者点下去拿到的是旧版）。
+    """
+    state = {}
+    if os.path.exists(STATE_FILE):
+        try:
+            with open(STATE_FILE, encoding="utf-8") as fh:
+                state = json.load(fh)
+        except Exception:
+            state = {}
+    state[name] = {
+        "published": version,
+        "tag": "%s-v%s" % (name, version),
+        "url": release_url(name, version),
+    }
+    with open(STATE_FILE, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(state, fh, ensure_ascii=False, indent=2)
+        fh.write("\n")
+    print("  已更新 release-state.json：%s 发布版本 -> %s" % (name, version))
+
+
 def main():
     preflight()
     ap = argparse.ArgumentParser(description="打技能发布件")
@@ -296,6 +323,7 @@ def main():
         build_zip(name, skill_dir, zip_path)
         digest = write_checksum(zip_path)
         changed = update_links(name, version)
+        update_release_state(name, version)
         print("[%s] v%s → dist/%s（%d 字节，%d 个文件）" % (
             name, version, zip_name, os.path.getsize(zip_path), len(files)))
         print("     sha256 %s" % digest)
