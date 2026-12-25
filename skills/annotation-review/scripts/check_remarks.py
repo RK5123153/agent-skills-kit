@@ -9,10 +9,12 @@
 非平局却两边写一样的理由。这些错误人眼容易漏，机器一查就准。
 
 本脚本解析评审报告（结构见 assets/review-template.md）并逐条检查，只读不改。
+也支持直接校验答题卡 JSON（见 assets/card-example.json）。
 
 用法
 ----
     python scripts/check_remarks.py <评审报告.md> [更多报告...]
+    python scripts/check_remarks.py --card <card.json> [更多...]
     python scripts/check_remarks.py --selftest        # 跑内置的正例与反例
 
 退出码：0 = 没有 ERROR；非 0 = 有 ERROR。
@@ -23,6 +25,7 @@
 必须人工看（见 references/pitfalls.md 第六节）。
 """
 
+import json
 import os
 import re
 import sys
@@ -47,9 +50,14 @@ class Row(object):
 
 
 class Dim(object):
-    """一个维度：解析过程中要往里填行，所以是可变对象。"""
+    """一个维度：解析过程中要往里填行，所以是可变对象。
 
-    __slots__ = ("key", "title", "line", "rows", "header")
+    两种形态：
+    - 常规：D1–D6，两行（模型 A / 模型 B），各带结论、标签、备注。
+    - 单选：D0 综合满意度，一行「单选 + 总备注」，没有标签（见 assets/review-template.md）。
+    """
+
+    __slots__ = ("key", "title", "line", "rows", "header", "single", "sverdict", "sremark")
 
     def __init__(self, key, title, line):
         self.key = key
@@ -57,6 +65,9 @@ class Dim(object):
         self.line = line
         self.rows = {}
         self.header = None
+        self.single = False
+        self.sverdict = None
+        self.sremark = ""
 
 
 class Question(object):
@@ -71,6 +82,9 @@ class Question(object):
 
 DIMS = ["D0", "D1", "D2", "D3", "D4", "D5", "D6"]
 VERDICTS = ("更好", "更差", "平局", "跳过")
+SINGLE_VERDICTS = ("左边好", "右边好", "都好", "都坏", "跳过")
+CARD_CHOICES = ("左边好", "右边好", "都好", "都坏", "跳过")
+CARD_TIES = ("都好", "都坏")
 COLUMNS = ("模型", "结论", "负向标签", "正向标签", "备注")
 
 Q_RE = re.compile(r"^##\s+(Q\d+)\b\s*(.*)$")
@@ -86,8 +100,18 @@ SPECIFIC_RE = re.compile(r"[0-9０-９“”\"'「」《》]")
 # 空话词：命中且没有具体指向（数字、引号、足够长度）就报警告
 BUZZWORDS = (
     "更清晰", "更专业", "更规范", "更完整", "更准确", "更简洁", "更美观",
+    "更全面", "更有条理", "更严谨", "更细致", "更成熟", "更到位", "更有深度",
+    "更实用", "更稳定", "更流畅", "更丰富", "更好", "更优",
     "核对无误", "没有明显问题", "整体不错", "较为清晰", "比较专业",
     "很好", "不错", "优秀", "无误", "清晰", "专业", "准确",
+    "中规中矩", "规中矩", "基本合格", "大致", "还算", "值得肯定",
+    "有目共睹", "值得一提", "无可挑剔",
+    "至关重要", "具有重要意义", "充分体现", "彰显", "有助于",
+    "综上所述", "由此可见", "总而言之", "一言以蔽之",
+    "值得注意的是", "总的来说", "总体来说", "总体来看", "整体来看",
+    "众所周知", "不难看出", "与此同时",
+    "一般认为", "业内人士普遍认为", "专家认为", "观察者指出", "有研究显示",
+    "很多人以为", "你可能会觉得", "这说明", "这意味着", "换句话说", "说白了",
 )
 
 # 备注里用符号/章节号指代位置：普通读者不会用这种方式回查原文
@@ -105,6 +129,54 @@ NO_POSITIVE_LABEL_DIMS = {"D1"}
 
 # 不同维度的备注高度雷同的阈值
 NEAR_DUP_RATIO = 0.88
+
+# ── 去 AI 味（见 references/de-ai-tone.md）────────────────────────────────────
+
+# 翻案腔："不是 X，而是 Y"这一族——同一个动作换任何字面都要改
+REVERSAL_RE = re.compile(
+    r"不是[^。；;？?！!]{0,24}而是|并非[^。；;？?！!]{0,24}而是|与其说[^。；;？?！!]{0,24}不如说|"
+    r"看似[^。；;？?！!]{0,24}实则|表面[^。；;？?！!]{0,24}实际")
+
+# 骨架连接词当路标：句首顶一个连接词，是模型指纹
+SKELETON_OPENERS = (
+    "首先", "其次", "综上所述", "由此可见", "值得注意的是", "总的来说", "总而言之",
+    "总体来看", "整体来看", "一言以蔽之", "此外", "然而", "因此", "与此同时",
+    "众所周知", "不难看出", "换句话说", "说白了", "从整体来看", "事实上",
+)
+
+# 条末升华：最后一句往上飘
+ESCALATION_WORDS = (
+    "整体来看", "总的来说", "总体来看", "综上所述", "由此可见", "不难看出",
+    "具有重要意义", "具有重要价值", "充分体现", "彰显", "体现了", "体现价值",
+    "这才是", "真正可用", "有重要意义",
+)
+
+# 解释癖：替读者下结论
+EXPLAIN_RE = re.compile(r"这说明|这意味着|换句话说")
+
+# 模糊归因：说不出是哪份来源
+MURKY_RE = re.compile(r"一般认为|业内(?:人士)?普遍认为|专家认为|观察者指出|有研究显示|众所周知")
+
+# 三件套：既…又…还 / 不仅…而且…
+TRIPLE_CONJ_RE = re.compile(r"既[^。；;]{0,16}又[^。；;]{0,16}(?:还|也)|不仅[^。；;]{0,16}而且")
+
+# 平台标签名：备注里出现标签名，说明是从标签栏抄过来的
+PLATFORM_LABELS = (
+    "目标或约束违背", "目标约束违背", "明确要求遗漏",
+    "材料理解错误", "关键材料遗漏", "外部事实错误",
+    "数据计算错误", "产物自相矛盾",
+    "专业方法使用不佳", "证据不足", "过度断言", "结论建议价值不佳",
+    "专业权威亮点", "洞察深入亮点", "落地实用亮点",
+    "信息组织呈现不佳", "表述不清或冗余", "呈现清晰亮点",
+    "排版布局不佳", "风格色彩不佳", "版式设计亮点", "风格适配亮点", "素材契合亮点",
+    "整体不满足题目要求", "与真实使用场景脱节",
+)
+
+# 左右两条备注骨架雷同的阈值（把"左边/右边"抹掉之后比）
+MIRROR_RATIO = 0.85
+
+# 一条备注里一句连挂几个顿号算过密（"报价、交期、质保和风险"是 3 个，正常）
+DUNHAO_LIMIT = 4
 
 # ── 解析 ──────────────────────────────────────────────────────────────────────
 
@@ -134,6 +206,20 @@ def clean_remark(text):
 def normalize(text):
     """比较用的归一化：去掉所有空白并转小写。"""
     return re.sub(r"\s+", "", text).lower()
+
+
+def mirror_key(text):
+    """抹掉"左边/右边"再比，用来查左右两条是不是同一副骨架。"""
+    t = text
+    for w in ("左边", "右边", "左侧", "右侧"):
+        t = t.replace(w, "□")
+    t = re.sub(r"(^|[，,、；;。\s])[AB]([，,、；;。\s]|$)", r"\1\2", t)
+    return normalize(t)
+
+
+def split_sentences(text):
+    parts = [p.strip() for p in re.split(r"[。！？!?；;\n]+", text) if p.strip()]
+    return parts or ([text.strip()] if text.strip() else [])
 
 
 def column_index(header):
@@ -185,6 +271,17 @@ def parse(text):
                 issues.append(Finding("ERROR", i, "BAD_HEADER",
                                       "%s %s 的表头缺列：%s" % (cur_q.name, cur_d.key, "、".join(missing))))
             continue
+        if "单选" in cells and "总备注" in cells:
+            cur_d.single = True
+            cur_d.header = cells
+            continue
+        if cur_d.single:
+            if cur_d.sverdict is not None:
+                issues.append(Finding("ERROR", i, "DUPLICATE_ROW",
+                                      "%s %s 的单选 + 总备注表里出现了两行" % (cur_q.name, cur_d.key)))
+            cur_d.sverdict = cells[0].strip()
+            cur_d.sremark = clean_remark(cells[1]) if len(cells) > 1 else ""
+            continue
         if cells[0] not in ("A", "B"):
             continue
         idx = column_index(cur_d.header)
@@ -230,9 +327,89 @@ def check_remark_text(where, remark, line, out):
                            "%s 的备注里出现了代词「%s」：两边一律称'左边''右边'，"
                            "不写你/我/他/她/它，也不写'我拿原文逐条对过'这类核对过程"
                            % (where, m.group(0))))
+    check_ai_tone(where, remark, line, out)
+
+
+def check_ai_tone(where, remark, line, out):
+    """去 AI 味：句式层与词层的硬信号。规则见 references/de-ai-tone.md。"""
+    m = REVERSAL_RE.search(remark)
+    if m:
+        out.append(Finding("WARN", line, "REVERSAL_TONE",
+                           "%s 的备注用了翻案腔 %s：删掉否定铺垫，直接写判断" % (where, m.group(0))))
+    for op in SKELETON_OPENERS:
+        if remark.startswith(op):
+            out.append(Finding("WARN", line, "SKELETON_OPENER",
+                               "%s 的备注以骨架连接词 %s 开头：删掉路标词，直接进内容" % (where, op)))
+            break
+    sentences = split_sentences(remark)
+    if sentences:
+        last = sentences[-1]
+        for w in ESCALATION_WORDS:
+            if w in last:
+                out.append(Finding("WARN", line, "ESCALATION_END",
+                                   "%s 的备注最后一句在升华（%s）：换成后果，或整句删掉" % (where, w)))
+                break
+    m = EXPLAIN_RE.search(remark)
+    if m:
+        out.append(Finding("WARN", line, "EXPLAIN_TAIL",
+                           "%s 的备注出现解释癖 %s：给证据，别替读者下结论" % (where, m.group(0))))
+    m = MURKY_RE.search(remark)
+    if m:
+        out.append(Finding("WARN", line, "MURKY_ATTRIBUTION",
+                           "%s 的备注出现模糊归因 %s：说清是哪份来源，或直接给依据" % (where, m.group(0))))
+    n_more = remark.count("更")
+    if n_more >= 3:
+        out.append(Finding("WARN", line, "TRIPLE_PARALLEL",
+                           "%s 的备注里有 %d 个「更」，像三件套排比：砍到一到两项" % (where, n_more)))
+    elif TRIPLE_CONJ_RE.search(remark):
+        out.append(Finding("WARN", line, "TRIPLE_PARALLEL",
+                           "%s 的备注用了「既…又…还」这类三件套句式：砍到一到两项" % where))
+    n_dash = remark.count("—")
+    if n_dash >= 2:
+        out.append(Finding("WARN", line, "DASH_TOO_MANY",
+                           "%s 的备注有 %d 个破折号：破折号不做解释补充，改成逗号或另起一句"
+                           % (where, n_dash)))
+    for sent in sentences:
+        if sent.count("、") >= DUNHAO_LIMIT:
+            out.append(Finding("WARN", line, "DUNHAO_TOO_MANY",
+                               "%s 的备注里一句连挂 %d 个顿号：并列打散句法" % (where, sent.count("、"))))
+            break
+    for lbl in PLATFORM_LABELS:
+        if lbl in remark:
+            out.append(Finding("WARN", line, "LABEL_NAME_IN_REMARK",
+                               "%s 的备注里出现了标签名「%s」：标签只留在标签栏，备注只写现象"
+                               % (where, lbl)))
+            break
+
+
+def check_dim_single(q, d, out):
+    """D0 的新形态：一个单选 + 一段总备注，没有标签。"""
+    if d.key != "D0":
+        out.append(Finding("ERROR", d.line, "SINGLE_ONLY_D0",
+                           "%s %s 用了「单选 + 总备注」，这个形态只有 D0 综合满意度用" % (q.name, d.key)))
+        return
+    if d.sverdict is None:
+        out.append(Finding("ERROR", d.line, "MISSING_ROW",
+                           "%s %s 缺单选 + 总备注这一行" % (q.name, d.key)))
+        return
+    if d.sverdict not in SINGLE_VERDICTS:
+        out.append(Finding("ERROR", d.line, "BAD_VERDICT",
+                           "%s %s 的单选 %r 不合法，只能是 %s"
+                           % (q.name, d.key, d.sverdict, " / ".join(SINGLE_VERDICTS))))
+    if d.sverdict == "跳过":
+        out.append(Finding("ERROR", d.line, "D0_REQUIRED",
+                           "%s 的 D0 综合满意度是必填维度，不能跳过" % q.name))
+    if not d.sremark:
+        out.append(Finding("ERROR", d.line, "D0_NO_REMARK",
+                           "%s %s 有单选却没有总备注" % (q.name, d.key)))
+    else:
+        check_remark_text("%s %s 总备注" % (q.name, d.key), d.sremark, d.line, out)
 
 
 def check_dim(q, d, out):
+    if d.single:
+        check_dim_single(q, d, out)
+        return
     for side in ("A", "B"):
         if side not in d.rows:
             out.append(Finding("ERROR", d.line, "MISSING_ROW",
@@ -329,15 +506,45 @@ def check_dim(q, d, out):
         out.append(Finding("ERROR", b.line, "SAME_REMARK_BOTH_SIDES",
                            "%s %s 两个模型的备注一字不差（平局也要写清各自的表现）" % (q.name, d.key)))
 
+    check_mirrored(q, d, state, out)
+
+
+def check_mirrored(q, d, state, out):
+    """左右两条备注是同一副骨架：句数、长度、开头都一样，读起来像左右对称。
+
+    跳过维度不算：两边写同一个不适用原因是应该的。
+    """
+    if state == "skip":
+        return
+    a, b = d.rows.get("A"), d.rows.get("B")
+    if not a or not b or not a.remark or not b.remark:
+        return
+    ka, kb = mirror_key(a.remark), mirror_key(b.remark)
+    if len(ka) < 15 or len(kb) < 15:
+        return
+    ratio = SequenceMatcher(None, ka, kb).ratio()
+    if ratio >= MIRROR_RATIO:
+        out.append(Finding("WARN", b.line, "MIRRORED_SKELETON",
+                           "%s %s 左右两条备注是同一副骨架（相似度 %.2f）：让一边先给事实、另一边先给后果"
+                           % (q.name, d.key, ratio)))
+
 
 def check_consistency(q, out):
     d0 = q.dims.get("D0")
-    if not d0 or "A" not in d0.rows or "B" not in d0.rows:
+    if not d0:
         return
-    a, b = d0.rows["A"], d0.rows["B"]
     d0_winner = None
-    if {a.verdict, b.verdict} == {"更好", "更差"}:
-        d0_winner = "A" if a.verdict == "更好" else "B"
+    if d0.single:
+        if d0.sverdict == "左边好":
+            d0_winner = "A"
+        elif d0.sverdict == "右边好":
+            d0_winner = "B"
+    else:
+        if "A" not in d0.rows or "B" not in d0.rows:
+            return
+        a, b = d0.rows["A"], d0.rows["B"]
+        if {a.verdict, b.verdict} == {"更好", "更差"}:
+            d0_winner = "A" if a.verdict == "更好" else "B"
 
     judged = []
     for key in DIMS[1:]:
@@ -361,6 +568,9 @@ def iter_rows(q):
     for key in DIMS:
         d = q.dims.get(key)
         if not d:
+            continue
+        if d.single and d.sremark:
+            yield key, "总", Row("总", d.sverdict or "", [], [], d.sremark, d.line)
             continue
         for side in ("A", "B"):
             r = d.rows.get(side)
@@ -401,6 +611,18 @@ def check_near_dup(q, out):
                 out.append(Finding("WARN", r2.line, "REMARK_NEAR_DUP",
                                    "%s %s %s 的备注与 %s %s 几乎一样（相似度 %.2f），不同维度要写各自的对应表现"
                                    % (q.name, k2, s2, k1, s1, ratio)))
+
+
+def check_uniform_length(q, out):
+    """一批备注长度几乎一样：真人写东西长短本来就参差。"""
+    lengths = [len(r.remark) for _k, _s, r in iter_rows(q) if r.remark]
+    if len(lengths) < 6:
+        return
+    spread = max(lengths) - min(lengths)
+    if spread <= 8:
+        out.append(Finding("WARN", q.line, "UNIFORM_LENGTH",
+                           "%s 的 %d 条备注长度都在 %d–%d 字之间，整齐得像模板：把长度拉开"
+                           % (q.name, len(lengths), min(lengths), max(lengths))))
 
 
 def check_batch(questions, out):
@@ -460,9 +682,109 @@ def check(text):
         check_consistency(q, out)
         check_copy_in_question(q, out)
         check_near_dup(q, out)
+        check_uniform_length(q, out)
     check_batch(questions, out)
     out.sort(key=lambda f: (f.line, f.level != "ERROR"))
     return questions, out
+
+
+# ── 答题卡校验 ────────────────────────────────────────────────────────────────
+
+def check_card(data):
+    """校验一份答题卡 JSON（见 assets/card-example.json）。"""
+    out = []
+
+    def err(code, msg):
+        out.append(Finding("ERROR", 0, code, msg))
+
+    def warn(code, msg):
+        out.append(Finding("WARN", 0, code, msg))
+
+    dims = data.get("dims") or []
+    if len(dims) != 7:
+        err("CARD_DIM_COUNT", "答题卡有 %d 个维度，平台是 7 个" % len(dims))
+
+    remarks = []
+    for d in dims:
+        name = d.get("name", "?")
+        choice = d.get("choice")
+        if choice not in CARD_CHOICES:
+            err("CARD_BAD_CHOICE", "%s：单选 %r 不合法，只能是 %s"
+                % (name, choice, " / ".join(CARD_CHOICES)))
+        opts = list(d.get("options") or [])
+        if "remark" in d:
+            # 综合满意度：一个总备注框，没有标签
+            r = str(d.get("remark", "")).strip()
+            if not r:
+                err("CARD_EMPTY_REMARK", "%s：总备注是空的" % name)
+            else:
+                remarks.append((name, "总", r))
+                if "标签" in r:
+                    err("CARD_LABEL_IN_REMARK", "%s：总备注里混进了标签字样，标签只写在标签栏" % name)
+                m = PRONOUN_RE.search(r)
+                if m:
+                    err("CARD_PRONOUN_IN_REMARK",
+                        "%s：总备注里出现代词「%s」，两边一律称'左边''右边'" % (name, m.group(0)))
+            if d.get("left") or d.get("right"):
+                err("CARD_SUMMARY_SHAPE", "%s：综合满意度只有一个总备注框，不分左右" % name)
+            continue
+        if not opts:
+            err("CARD_NO_OPTIONS", "%s：缺 options（平台这一维的标签清单）" % name)
+        for side, title in (("left", "左模型"), ("right", "右模型")):
+            block = d.get(side)
+            if not isinstance(block, dict):
+                err("CARD_MISSING_SIDE", "%s：缺 %s 那一块" % (name, title))
+                continue
+            r = str(block.get("remark", "")).strip()
+            if not r:
+                err("CARD_EMPTY_REMARK", "%s %s：备注是空的" % (name, title))
+                if choice in CARD_TIES:
+                    err("CARD_TIE_NEEDS_REMARK", "%s 判%s，%s 也要写备注" % (name, choice, title))
+            else:
+                remarks.append((name, title, r))
+                if "标签" in r:
+                    err("CARD_LABEL_IN_REMARK",
+                        "%s %s：备注里混进了标签字样，标签只写在标签栏" % (name, title))
+                m = PRONOUN_RE.search(r)
+                if m:
+                    err("CARD_PRONOUN_IN_REMARK",
+                        "%s %s：备注里出现代词「%s」，两边一律称'左边''右边'"
+                        % (name, title, m.group(0)))
+            for t in block.get("tags", []):
+                if t not in opts:
+                    err("CARD_BAD_TAG", "%s %s：标签 %r 不在平台清单里" % (name, title, t))
+
+    # 跨维度备注不雷同
+    seen = {}
+    for name, side, r in remarks:
+        k = normalize(r)
+        if k in seen and seen[k][0] != name:
+            err("CARD_CROSS_DIM_DUP",
+                "%s %s 的备注与 %s %s 完全相同（不同维度要写各自的对应表现）"
+                % (name, side, seen[k][0], seen[k][1]))
+        else:
+            seen.setdefault(k, (name, side))
+    for i in range(len(remarks)):
+        for j in range(i + 1, len(remarks)):
+            n1, s1, r1 = remarks[i]
+            n2, s2, r2 = remarks[j]
+            if n1 == n2:
+                if s1 == s2:
+                    continue
+                ratio = SequenceMatcher(None, mirror_key(r1), mirror_key(r2)).ratio()
+                if ratio >= MIRROR_RATIO:
+                    warn("CARD_MIRRORED",
+                         "%s：左右两条备注是同一副骨架（相似度 %.2f）" % (n1, ratio))
+                continue
+            a, b = normalize(r1), normalize(r2)
+            if len(a) < 20 or len(b) < 20:
+                continue
+            ratio = SequenceMatcher(None, a, b).ratio()
+            if ratio >= NEAR_DUP_RATIO:
+                warn("CARD_CROSS_DIM_NEAR_DUP",
+                     "%s %s 的备注与 %s %s 几乎一样（相似度 %.2f），不同维度要写各自的对应表现"
+                     % (n2, s2, n1, s1, ratio))
+    return out
 
 
 # ── 自检 ──────────────────────────────────────────────────────────────────────
@@ -477,6 +799,60 @@ CLEAN = """# 标注评审报告
 | --- | --- | --- | --- | --- |
 | A | 更好 | | | 按 SKU 给出周转天数与补货优先级，采购可以直接照着做 |
 | B | 更差 | 结论建议价值不佳 | | 只汇总了库存金额，没有补货建议，采购看完还得自己排 |
+
+### D1 指令理解与遵循
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | | 题目要求的按仓库拆分也做了，四个仓各一张表 |
+| B | 更差 | 明确要求遗漏 | | 只有全国汇总，缺题目点名要的按仓库拆分 |
+
+### D2 材料忠实与事实错误
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 平局 | 关键材料遗漏 | | 没用上材料里的退货率列 |
+| B | 平局 | 关键材料遗漏 | | 没用上材料里的促销标记列 |
+
+### D3 计算与逻辑
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | | 周转天数用日均销量口径，与表头写的一致 |
+| B | 更差 | 数据计算错误 | | 周转天数用期末库存除以月销量，量纲不对 |
+
+### D4 专业与价值
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | 落地实用亮点 | 给了 20 个 SKU 的优先级和本周调拨安排 |
+| B | 更差 | 证据不足/过度断言 | | 断言库存积压严重，但没给任何数据支撑 |
+
+### D5 信息呈现
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | 呈现清晰亮点 | 四张表按仓库分列，表头统一，重点行加粗 |
+| B | 更差 | 信息组织呈现不佳 | | 金额与周转天数混在同一列，读者得自己拆 |
+
+### D6 视觉美感
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 跳过 | | | 题目是纯数据表，没有版式设计空间 |
+| B | 跳过 | | | 题目是纯数据表，没有版式设计空间 |
+"""
+
+# 新形态：D0 是一个单选 + 一段总备注，没有标签
+CLEAN2 = """# 标注评审报告
+
+## Q1 库存周转分析
+
+### D0 综合满意度
+
+| 单选 | 总备注 |
+| --- | --- |
+| 左边好 | 左边按 SKU 给出周转天数与补货优先级，采购能直接照着做；右边只汇总了库存金额，采购看完还得自己排一遍。 |
 
 ### D1 指令理解与遵循
 
@@ -640,11 +1016,158 @@ EXPECTED_IN_DIRTY2 = {
     "SECTION_REF", "LABEL_IN_REMARK", "REMARK_NEAR_DUP", "NO_POSITIVE_LABEL",
 }
 
+# 第三组反例：去 AI 味规则（全部是警告级）
+DIRTY3 = """# 标注评审报告
+
+## Q1 AI 味反例
+
+### D0 综合满意度
+
+| 单选 | 总备注 |
+| --- | --- |
+| 都好 | 两边都能用。左边不是内容更差，而是排版没跟着正文改，整体来看更符合实际使用需求。 |
+
+### D1 指令理解与遵循
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更差 | 明确要求遗漏 | | 首先按仓库拆分这一步就漏了，四个仓只给了一张总表。 |
+| B | 更好 | | | 四个仓各一张表，题目点名要的在里面。 |
+
+### D2 材料忠实与事实错误
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更差 | 关键材料遗漏 | | 这说明这一处并没有真正理解题意：退货率列在材料里，结论里没提。 |
+| B | 更好 | | | 材料里的退货率列用上了，结论也引了 3.2% 这个数。 |
+
+### D3 计算与逻辑
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更差 | 数据计算错误 | | 一般认为推理更完整，但周转天数用期末库存除以月销量，量纲不对。 |
+| B | 更好 | | | 周转天数用日均销量口径，与表头写的一致。 |
+
+### D4 专业与价值
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更差 | 证据不足/过度断言 | | 左边断言库存积压严重，属于证据不足一类，但没给任何数据支撑。 |
+| B | 更好 | | 洞察深入亮点 | 右边更完整、更清晰，也更方便核对。 |
+
+### D5 信息呈现
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 平局 | | 呈现清晰亮点 | 左边报价、交期、质保都列了，核对时不用回头问。 |
+| B | 平局 | | 呈现清晰亮点 | 右边报价、交期、质保都列了，核对时不用回头问。 |
+
+### D6 视觉美感
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更差 | 排版布局不佳 | | 左边在配色、字号、留白、图标、间距这几项都没动。 |
+| B | 更好 | | 版式设计亮点 | 右边这几项都动了——标题层级统一，公式也单独居中——看版式没问题。 |
+"""
+
+EXPECTED_IN_DIRTY3 = {
+    "REVERSAL_TONE", "SKELETON_OPENER", "ESCALATION_END", "EXPLAIN_TAIL",
+    "MURKY_ATTRIBUTION", "TRIPLE_PARALLEL", "DASH_TOO_MANY", "DUNHAO_TOO_MANY",
+    "LABEL_NAME_IN_REMARK", "MIRRORED_SKELETON",
+}
+
+CARD_CLEAN = {
+    "question": "库存周转分析",
+    "battleId": "b-1",
+    "left": "模型 1",
+    "right": "模型 2",
+    "dims": [
+        {"name": "综合满意度", "choice": "都好",
+         "remark": "左边按 SKU 给出周转天数与补货优先级，右边只汇总了库存金额。"},
+        {"name": "指令理解与遵循", "choice": "左边好",
+         "options": ["目标或约束违背", "明确要求遗漏"],
+         "left": {"remark": "题目要求的按仓库拆分也做了，四个仓各一张表。", "tags": []},
+         "right": {"remark": "只有全国汇总，缺题目点名要的按仓库拆分。", "tags": ["明确要求遗漏"]}},
+        {"name": "材料忠实与事实错误", "choice": "都好",
+         "options": ["材料理解错误或幻觉", "关键材料遗漏", "外部事实错误"],
+         "left": {"remark": "材料里的退货率列没用上，结论也没提。", "tags": []},
+         "right": {"remark": "促销标记那一列也没用上，结论里同样没提。", "tags": []}},
+        {"name": "计算与逻辑", "choice": "左边好",
+         "options": ["数据计算错误", "产物自相矛盾"],
+         "left": {"remark": "周转天数用日均销量口径，与表头写的一致。", "tags": []},
+         "right": {"remark": "周转天数用期末库存除以月销量，量纲不对。", "tags": ["数据计算错误"]}},
+        {"name": "专业与价值", "choice": "都好",
+         "options": ["专业方法使用不佳·负向", "落地实用亮点·正向"],
+         "left": {"remark": "给了 20 个 SKU 的优先级和本周调拨安排。", "tags": ["落地实用亮点·正向"]},
+         "right": {"remark": "给了三种排期方案和对应的成本区间。", "tags": ["落地实用亮点·正向"]}},
+        {"name": "信息呈现", "choice": "都好",
+         "options": ["信息组织呈现不佳·负向", "呈现清晰亮点·正向"],
+         "left": {"remark": "四张表按仓库分列，表头统一，重点行加粗。", "tags": ["呈现清晰亮点·正向"]},
+         "right": {"remark": "金额与周转天数混在同一列，读者得自己拆。", "tags": []}},
+        {"name": "视觉美感", "choice": "都好",
+         "options": ["排版布局不佳·负向", "版式设计亮点·正向"],
+         "left": {"remark": "标题层级、表格、勾选清单挺统一，公式单独居中。", "tags": ["版式设计亮点·正向"]},
+         "right": {"remark": "开头一个引用块把用途、时长、版权提示说清了。", "tags": ["版式设计亮点·正向"]}},
+    ],
+}
+
+CARD_DIRTY = {
+    "question": "答题卡反例",
+    "battleId": "b-2",
+    "left": "模型 1",
+    "right": "模型 2",
+    "dims": [
+        {"name": "综合满意度", "choice": "左边好",
+         "remark": "我核过原文，它没跟着抄。",
+         "left": {"remark": "", "tags": []}, "right": {"remark": "", "tags": []}},
+        {"name": "指令理解与遵循", "choice": "两边都好",
+         "options": ["明确要求遗漏"],
+         "left": {"remark": "标签：明确要求遗漏，这里没做。", "tags": ["明确要求遗漏"]},
+         "right": {"remark": "同一句备注", "tags": []}},
+        {"name": "材料忠实与事实错误", "choice": "都好",
+         "options": ["关键材料遗漏"],
+         "left": {"remark": "同一句备注", "tags": []},
+         "right": {"remark": "别的备注", "tags": []}},
+        {"name": "计算与逻辑", "choice": "都好",
+         "options": ["数据计算错误"],
+         "left": {"remark": "", "tags": ["数据计算错误"]},
+         "right": {"remark": "右边备注", "tags": []}},
+        {"name": "专业与价值", "choice": "都好",
+         "options": ["落地实用亮点·正向"],
+         "left": {"remark": "左边专业备注", "tags": ["落地实用亮点·正向"]},
+         "right": {"remark": "右边专业备注", "tags": []}},
+        {"name": "信息呈现", "choice": "都好",
+         "options": ["呈现清晰亮点·正向"],
+         "left": {"remark": "左边呈现备注", "tags": ["版式设计亮点·正向"]},
+         "right": {"remark": "右边呈现备注", "tags": []}},
+    ],
+}
+
+EXPECTED_IN_CARD_DIRTY = {
+    "CARD_DIM_COUNT", "CARD_BAD_CHOICE", "CARD_BAD_TAG", "CARD_LABEL_IN_REMARK",
+    "CARD_PRONOUN_IN_REMARK", "CARD_CROSS_DIM_DUP", "CARD_TIE_NEEDS_REMARK",
+    "CARD_SUMMARY_SHAPE",
+}
+
 
 def selftest():
-    _qs, clean = check(CLEAN)
-    clean_errors = [f for f in clean if f.level == "ERROR"]
-    clean_warns = [f for f in clean if f.level == "WARN"]
+    ok = True
+
+    for label, sample in (("正例", CLEAN), ("正例（新形态）", CLEAN2)):
+        _qs, findings = check(sample)
+        errors = [f for f in findings if f.level == "ERROR"]
+        warns = [f for f in findings if f.level == "WARN"]
+        if errors:
+            ok = False
+            print("自检失败：%s不应有 ERROR，实际：" % label)
+            for f in errors:
+                print("  %s: %s" % (f.code, f.msg))
+        if warns:
+            ok = False
+            print("自检失败：%s不应有 WARN，实际：" % label)
+            for f in warns:
+                print("  %s: %s" % (f.code, f.msg))
+
     _qs, dirty = check(DIRTY)
     codes = {f.code for f in dirty}
     missing = sorted(EXPECTED_IN_DIRTY - codes)
@@ -652,18 +1175,17 @@ def selftest():
     codes2 = {f.code for f in dirty2}
     missing2 = sorted(EXPECTED_IN_DIRTY2 - codes2)
     dirty2_errors = [f for f in dirty2 if f.level == "ERROR"]
+    _qs3, dirty3 = check(DIRTY3)
+    codes3 = {f.code for f in dirty3}
+    missing3 = sorted(EXPECTED_IN_DIRTY3 - codes3)
 
-    ok = True
-    if clean_errors:
-        ok = False
-        print("自检失败：正例不应有 ERROR，实际：")
-        for f in clean_errors:
-            print("  %s: %s" % (f.code, f.msg))
-    if clean_warns:
-        ok = False
-        print("自检失败：正例不应有 WARN，实际：")
-        for f in clean_warns:
-            print("  %s: %s" % (f.code, f.msg))
+    card_clean = check_card(CARD_CLEAN)
+    card_clean_errors = [f for f in card_clean if f.level == "ERROR"]
+    card_clean_warns = [f for f in card_clean if f.level == "WARN"]
+    card_dirty = check_card(CARD_DIRTY)
+    card_codes = {f.code for f in card_dirty}
+    card_missing = sorted(EXPECTED_IN_CARD_DIRTY - card_codes)
+
     if missing:
         ok = False
         print("自检失败：反例应命中这些错误码却没命中：%s" % ", ".join(missing))
@@ -675,15 +1197,58 @@ def selftest():
         print("自检失败：新规则反例只该出 WARN，不该有 ERROR：")
         for f in dirty2_errors:
             print("  %s: %s" % (f.code, f.msg))
+    if missing3:
+        ok = False
+        print("自检失败：去 AI 味反例应命中这些错误码却没命中：%s" % ", ".join(missing3))
+    if card_clean_errors or card_clean_warns:
+        ok = False
+        print("自检失败：答题卡正例不该有错也不该有警：")
+        for f in card_clean_errors + card_clean_warns:
+            print("  %s: %s" % (f.code, f.msg))
+    if card_missing:
+        ok = False
+        print("自检失败：答题卡反例应命中这些错误码却没命中：%s" % ", ".join(card_missing))
 
     if ok:
-        print("自检通过：正例 0 错 0 警；反例命中 %d 类错误（%s）；新规则反例命中 %d 类（%s）"
+        print("自检通过：正例 0 错 0 警（两种 D0 形态）；反例命中 %d 类错误（%s）；"
+              "新规则反例命中 %d 类（%s）；去 AI 味反例命中 %d 类（%s）；"
+              "答题卡正例 0 错 0 警，反例命中 %d 类（%s）"
               % (len(codes), ", ".join(sorted(codes)),
-                 len(codes2), ", ".join(sorted(codes2))))
+                 len(codes2), ", ".join(sorted(codes2)),
+                 len(codes3), ", ".join(sorted(codes3)),
+                 len(card_codes), ", ".join(sorted(card_codes))))
     return 0 if ok else 1
 
 
 # ── 入口 ──────────────────────────────────────────────────────────────────────
+
+def run_cards(paths):
+    total_err = total_warn = 0
+    for path in paths:
+        if not os.path.exists(path):
+            print("ERROR: %s:0: 文件不存在" % path)
+            total_err += 1
+            continue
+        with open(path, encoding="utf-8-sig") as fh:
+            try:
+                data = json.load(fh)
+            except Exception as exc:
+                print("ERROR: %s:0: JSON 解析失败: %s" % (path, exc))
+                total_err += 1
+                continue
+        findings = check_card(data)
+        for f in findings:
+            print("%s: %s:%d: %s" % (f.level, path, f.line, f.msg))
+        errs = sum(1 for f in findings if f.level == "ERROR")
+        warns = len(findings) - errs
+        total_err += errs
+        total_warn += warns
+        print("%s：%d 个维度，%d 错 %d 警" % (path, len(data.get("dims") or []), errs, warns))
+    print("合计检查 %d 份答题卡：%d 错 %d 警" % (len(paths), total_err, total_warn))
+    if total_err:
+        print("有 ERROR：先修完再交付。WARN 逐条说明原因。")
+    return 1 if total_err else 0
+
 
 def main(argv):
     try:
@@ -693,6 +1258,14 @@ def main(argv):
 
     if "--selftest" in argv:
         return selftest()
+
+    if "--card" in argv:
+        i = argv.index("--card")
+        card_paths = [a for a in argv[i + 1:] if not a.startswith("-")]
+        if not card_paths:
+            print("用法：python scripts/check_remarks.py --card <card.json>")
+            return 2
+        return run_cards(card_paths)
 
     paths = [a for a in argv if not a.startswith("-")]
     if not paths:

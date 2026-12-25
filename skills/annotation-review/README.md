@@ -27,11 +27,27 @@ errors, calculation and logic, professional value, information presentation, vis
 Not a code review (see `project-iteration`), not a documentation system (see `project-docs`),
 not a note-writing methodology (see `md-note-writer`), and not a rewrite pass on a single output.
 
+## What's in the box
+
+| File | What it is |
+| --- | --- |
+| `references/dimensions.md` | the seven dimensions with their two-level label tables |
+| `references/remarks.md` | how to write a remark: three parts, good/bad pairs, six taboos |
+| `references/de-ai-tone.md` | the de-AI rules that can be checked on a 100–300 character remark |
+| `references/pitfalls.md` | the low-level error list and the pre-delivery checklist |
+| `references/platform-workflow.md` | picking up a task, checking against the source, filling the platform answer card |
+| `assets/review-template.md` | the report skeleton the checker parses |
+| `assets/card-example.json` | sample answer-card data |
+| `scripts/check_remarks.py` | the checker; `--card` validates answer-card data too |
+| `scripts/make_card.py` | renders answer-card JSON into an HTML card with a copy button per remark |
+
 ## Usage
 
 ```bash
 python scripts/check_remarks.py path/to/review.md     # check a filled report
 python scripts/check_remarks.py --selftest            # run the built-in positive and negative cases
+python scripts/check_remarks.py --card path/to/card.json   # check answer-card data
+python scripts/make_card.py path/to/card.json out.html     # render the answer card
 ```
 
 Start from `assets/review-template.md`; the checker parses its table structure.
