@@ -27,6 +27,7 @@ import os
 import re
 import sys
 from collections import namedtuple
+from difflib import SequenceMatcher
 
 Finding = namedtuple("Finding", "level line code msg")
 
@@ -88,6 +89,18 @@ BUZZWORDS = (
     "核对无误", "没有明显问题", "整体不错", "较为清晰", "比较专业",
     "很好", "不错", "优秀", "无误", "清晰", "专业", "准确",
 )
+
+# 备注里用符号/章节号指代位置：普通读者不会用这种方式回查原文
+SECTION_REF_RE = re.compile(r"§\s*\d|第\s*\d+\s*[节部分章]|Chapter\s+\d", re.IGNORECASE)
+
+# 标签字段混进备注：整段复制时标签会跟着串到别处
+LABEL_MIX_RE = re.compile(r"标签\s*[:：]")
+
+# 平台只提供负向标签的维度：好作品靠备注说明，标签栏留空
+NO_POSITIVE_LABEL_DIMS = {"D1"}
+
+# 不同维度的备注高度雷同的阈值
+NEAR_DUP_RATIO = 0.88
 
 # ── 解析 ──────────────────────────────────────────────────────────────────────
 
@@ -200,6 +213,13 @@ def check_remark_text(where, remark, line, out):
     if any(b in remark for b in BUZZWORDS) and not SPECIFIC_RE.search(remark) and len(remark) < 30:
         out.append(Finding("WARN", line, "VAGUE",
                            "%s 的备注 %r 是空话，没有具体指向（哪一处、怎么影响使用）" % (where, remark)))
+    m = SECTION_REF_RE.search(remark)
+    if m:
+        out.append(Finding("WARN", line, "SECTION_REF",
+                           "%s 的备注用 %s 指代位置，读者定位不到，改成'图 2 的图注''正文讲反馈那段'" % (where, m.group(0))))
+    if LABEL_MIX_RE.search(remark):
+        out.append(Finding("WARN", line, "LABEL_IN_REMARK",
+                           "%s 的备注里混进了标签字段，标签要单独列一行" % where))
 
 
 def check_dim(q, d, out):
@@ -257,16 +277,30 @@ def check_dim(q, d, out):
                                "%s %s 判 %s 更差，却给它挂了正向标签 %s（败方不挂 GOOD）"
                                % (q.name, d.key, loser.side, "；".join(loser.pos))))
         if not any((r.neg or r.pos) and r.remark for r in (a, b)):
-            out.append(Finding("ERROR", d.line, "NO_EVIDENCE",
-                               "%s %s 非平局，至少一个模型要挂标签并写备注" % (q.name, d.key)))
+            if (d.key in NO_POSITIVE_LABEL_DIMS and a.remark and b.remark
+                    and normalize(a.remark) != normalize(b.remark)):
+                out.append(Finding("WARN", d.line, "NO_POSITIVE_LABEL",
+                                   "%s %s 双方都没踩负向表现，而该维度平台只有负向标签：标签栏留空，靠备注写清差异（或改判平局）"
+                                   % (q.name, d.key)))
+            else:
+                out.append(Finding("ERROR", d.line, "NO_EVIDENCE",
+                                   "%s %s 非平局，至少一个模型要挂标签并写备注" % (q.name, d.key)))
     elif state == "tie":
         for r in (a, b):
-            if not (r.neg or r.pos):
-                out.append(Finding("ERROR", r.line, "TIE_NEEDS_LABELS",
-                                   "%s %s 判平局，%s 也要挂标签" % (q.name, d.key, r.side)))
             if not r.remark:
                 out.append(Finding("ERROR", r.line, "TIE_NEEDS_REMARK",
                                    "%s %s 判平局，%s 也要写备注" % (q.name, d.key, r.side)))
+        if d.key in NO_POSITIVE_LABEL_DIMS and not any(r.neg or r.pos for r in (a, b)):
+            # 平台这一维只有负向标签，双方都没踩负向表现：标签栏只能留空
+            if a.remark and b.remark:
+                out.append(Finding("WARN", d.line, "NO_POSITIVE_LABEL",
+                                   "%s %s 判平局，但该维度平台只有负向标签、双方都没踩负向表现：标签栏留空，靠备注写清各自做法"
+                                   % (q.name, d.key)))
+        else:
+            for r in (a, b):
+                if not (r.neg or r.pos):
+                    out.append(Finding("ERROR", r.line, "TIE_NEEDS_LABELS",
+                                       "%s %s 判平局，%s 也要挂标签" % (q.name, d.key, r.side)))
     else:  # skip
         for r in (a, b):
             if r.neg or r.pos:
@@ -340,6 +374,25 @@ def check_copy_in_question(q, out):
             seen.setdefault(norm, (key, r.line))
 
 
+def check_near_dup(q, out):
+    """不同维度的备注几乎一样：只换几个词的复制粘贴，肉眼容易漏。"""
+    rows = [(key, side, r) for key, side, r in iter_rows(q) if r.remark]
+    for i in range(len(rows)):
+        for j in range(i + 1, len(rows)):
+            k1, s1, r1 = rows[i]
+            k2, s2, r2 = rows[j]
+            if k1 == k2:
+                continue
+            a, b = normalize(r1.remark), normalize(r2.remark)
+            if len(a) < 20 or len(b) < 20:
+                continue
+            ratio = SequenceMatcher(None, a, b).ratio()
+            if ratio >= NEAR_DUP_RATIO:
+                out.append(Finding("WARN", r2.line, "REMARK_NEAR_DUP",
+                                   "%s %s %s 的备注与 %s %s 几乎一样（相似度 %.2f），不同维度要写各自的对应表现"
+                                   % (q.name, k2, s2, k1, s1, ratio)))
+
+
 def check_batch(questions, out):
     remarks = []
     for q in questions:
@@ -396,6 +449,7 @@ def check(text):
                 check_dim(q, d, out)
         check_consistency(q, out)
         check_copy_in_question(q, out)
+        check_near_dup(q, out)
     check_batch(questions, out)
     out.sort(key=lambda f: (f.line, f.level != "ERROR"))
     return questions, out
@@ -517,6 +571,65 @@ EXPECTED_IN_DIRTY = {
     "REMARK_DUP_RATE",
 }
 
+# 第二组反例：AI 味与平台只有负向标签的维度
+DIRTY2 = """# 标注评审报告
+
+## Q1 新规则反例
+
+### D0 综合满意度
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | | §6.4 写得比另一边细 |
+| B | 更差 | 结论建议价值不佳 | | 标签：结论建议价值不佳，§3.2 只给了结论没给依据 |
+
+### D1 指令理解与遵循
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | | 题目要求的按仓库拆分也做了，四个仓各一张表 |
+| B | 更差 | | | 四个仓的表也都有，只是表头写法不一样 |
+
+### D2 材料忠实与事实错误
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | | 材料里的退货率列用上了，结论里也引用了 3.2% 这个具体数字 |
+| B | 更差 | 关键材料遗漏 | | 退货率那一列没用上，结论里也没提 |
+
+### D3 计算与逻辑
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | | 材料里的退货率列用上了，结论里也引用了 3.2% 这个具体数字，多一句 |
+| B | 更差 | 数据计算错误 | | 周转天数用期末库存除以月销量，量纲不对 |
+
+### D4 专业与价值
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | 落地实用亮点 | 给了 20 个 SKU 的优先级和本周调拨安排 |
+| B | 更差 | 证据不足/过度断言 | | 断言库存积压严重，但没给任何数据支撑 |
+
+### D5 信息呈现
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | 呈现清晰亮点 | 四张表按仓库分列，表头统一，重点行加粗 |
+| B | 更差 | 信息组织呈现不佳 | | 金额与周转天数混在同一列，读者得自己拆 |
+
+### D6 视觉美感
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 跳过 | | | 题目是纯数据表，没有版式设计空间 |
+| B | 跳过 | | | 题目是纯数据表，没有版式设计空间 |
+"""
+
+EXPECTED_IN_DIRTY2 = {
+    "SECTION_REF", "LABEL_IN_REMARK", "REMARK_NEAR_DUP", "NO_POSITIVE_LABEL",
+}
+
 
 def selftest():
     _qs, clean = check(CLEAN)
@@ -525,6 +638,10 @@ def selftest():
     _qs, dirty = check(DIRTY)
     codes = {f.code for f in dirty}
     missing = sorted(EXPECTED_IN_DIRTY - codes)
+    _qs2, dirty2 = check(DIRTY2)
+    codes2 = {f.code for f in dirty2}
+    missing2 = sorted(EXPECTED_IN_DIRTY2 - codes2)
+    dirty2_errors = [f for f in dirty2 if f.level == "ERROR"]
 
     ok = True
     if clean_errors:
@@ -540,10 +657,19 @@ def selftest():
     if missing:
         ok = False
         print("自检失败：反例应命中这些错误码却没命中：%s" % ", ".join(missing))
+    if missing2:
+        ok = False
+        print("自检失败：新规则反例应命中这些错误码却没命中：%s" % ", ".join(missing2))
+    if dirty2_errors:
+        ok = False
+        print("自检失败：新规则反例只该出 WARN，不该有 ERROR：")
+        for f in dirty2_errors:
+            print("  %s: %s" % (f.code, f.msg))
 
     if ok:
-        print("自检通过：正例 0 错 0 警；反例命中 %d 类错误（%s）"
-              % (len(codes), ", ".join(sorted(codes))))
+        print("自检通过：正例 0 错 0 警；反例命中 %d 类错误（%s）；新规则反例命中 %d 类（%s）"
+              % (len(codes), ", ".join(sorted(codes)),
+                 len(codes2), ", ".join(sorted(codes2))))
     return 0 if ok else 1
 
 
