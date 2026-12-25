@@ -33,6 +33,8 @@ DOMAIN_CHECKS = {
                        ["assets/templates/tutorial.md", "assets/templates/concept.md"]),
     "project-iteration": ("scripts/check_brief.py", ["assets/brief-template.md"]),
     "project-docs": ("scripts/check_docs.py", ["tests/fixture"]),
+    # 评审报告校验器：先跑夹具（0 错 0 警的样例），再跑脚本自带的正例与反例
+    "annotation-review": ("scripts/check_remarks.py", ["tests/fixture/review-clean.md", "--selftest"]),
 }
 
 # 有意跳过的领域校验：说明为什么（没有夹具就不要拿不相干的文件去凑数）
@@ -83,6 +85,9 @@ def main():
                 continue
             argv = [sys.executable, spath]
             for t in targets:
+                if t.startswith("--"):          # 传给校验器的开关（如 --selftest）
+                    argv.append(t)
+                    continue
                 tpath = os.path.join(d, t.replace("/", os.sep))
                 if not os.path.exists(tpath):
                     continue

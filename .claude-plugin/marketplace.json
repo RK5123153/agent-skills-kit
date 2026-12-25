@@ -4,7 +4,7 @@
     "name": "RK5123153"
   },
   "metadata": {
-    "description": "面向 Claude Code 的 agent 技能集：额度耗尽自动续跑（mmr）+ 中文 Markdown 笔记制作（md-note-writer）+ 软件项目文档体系（project-docs）+ 既有项目迭代（project-iteration）+ 多 Agent 环境与统一记忆（agent-env）。",
+    "description": "面向 Claude Code 的 agent 技能集：额度耗尽自动续跑（mmr）+ 中文 Markdown 笔记制作（md-note-writer）+ 软件项目文档体系（project-docs）+ 既有项目迭代（project-iteration）+ 多 Agent 环境与统一记忆（agent-env）+ 标注式评审（annotation-review）。",
     "version": "0.4.0"
   },
   "plugins": [
@@ -48,6 +48,15 @@
       "name": "agent-env",
       "description": "把多个 Agent 装到自定义目标盘，并让它们共享同一个 claude-mem 记忆库：数据布局、claude-mem 接入与凭据维护、中文语义检索、跨 Agent 的记忆分工。",
       "source": "./skills/agent-env",
+      "strict": false,
+      "skills": [
+        "./"
+      ]
+    },
+    {
+      "name": "annotation-review",
+      "description": "把两个模型的产物摆在一起评审：先给整体判断，再按七个维度打两级标签、写具体备注，最后用确定性脚本拦机械错误（标签贴反、备注空话、跨维度复制）。",
+      "source": "./skills/annotation-review",
       "strict": false,
       "skills": [
         "./"

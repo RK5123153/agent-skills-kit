@@ -171,6 +171,25 @@ git submodule add https://github.com/RK5123153/agent-skills-kit.git vendor/agent
 ln -s ../../vendor/agent-skills-kit/skills/md-note-writer .claude/skills/md-note-writer
 ```
 
+### annotation-review
+
+Category: Quality / Annotation Review
+
+Best for: reviewing two model outputs side by side — which one is better, where, and why — and for catching the low-level mistakes that make such a review worthless: labels on the wrong side, remarks that say nothing, the same sentence copied across dimensions.
+
+annotation-review is a **model-invoked capability**: Claude loads it on its own when a request matches the description. It is not a form to fill in — it is a workflow, a two-level label taxonomy, a copyable report skeleton and a checker.
+
+Highlights:
+
+- **Overall judgment first** — made on its own from the real usage scenario, not derived by weighting the dimensions; a mismatch between the two is a finding.
+- **Two-level labels** — L1 category, L2 concrete behaviour; a remark must reach L2: where it is, and how it affects use.
+- **Three branches, stated explicitly** — non-tie, tie and skip each have their own evidence requirements; blank is never an answer.
+- **Labels follow the verdict** — the winner carries no negative labels, the loser no positive ones; the most common low-level mistake, and the script catches it.
+- **A checker for the mechanical errors** — reversed labels, overall opposite to every dimension, identical remarks on both sides, remarks copied across dimensions or questions, filler remarks, reports where nothing was decided.
+- **Honest about its limits** — the script checks form, not truth; factual accuracy and dimension assignment still need a human.
+
+Links: [README](./skills/annotation-review/README.md) · [SKILL.md](./skills/annotation-review/SKILL.md) · Download <!-- download:annotation-review -->
+
 ## Which skill when
 
 | Skill | Use it when | Not for | Sits next to |
@@ -180,6 +199,7 @@ ln -s ../../vendor/agent-skills-kit/skills/md-note-writer .claude/skills/md-note
 | `project-docs` | establishing or repairing a project's `docs/` tree | notes for one person, changelogs | `md-note-writer` |
 | `project-iteration` | changing a codebase that already exists | greenfield projects, pure Q&A | `project-docs` |
 | `agent-env` | installing agents onto a custom drive, unifying their memory | building a feature, writing docs | `project-iteration` |
+| `annotation-review` | reviewing or QC-ing two model outputs side by side | code review, documentation | `project-iteration` |
 
 Every skill states in its own `SKILL.md` when **not** to use it, and points at the neighbour that does.
 

@@ -195,6 +195,25 @@ git submodule add https://github.com/RK5123153/agent-skills-kit.git vendor/agent
 ln -s ../../vendor/agent-skills-kit/skills/md-note-writer .claude/skills/md-note-writer
 ```
 
+### annotation-review
+
+分类：Quality / Annotation Review
+
+适用于：把两个模型的产物摆在一起评审——哪个更好、好在哪、差在哪；也用于挑出让这种评审失去价值的低级错误：标签贴反、备注空话、同一句话复制到多个维度。
+
+annotation-review 是**由模型按需启用**的能力：请求匹配描述时 Claude 自己加载它。它不是一张要填的表，而是**流程 + 两级标签体系 + 可复制的报告骨架 + 校验脚本**。
+
+亮点：
+
+- **先给整体判断** —— 独立给出，带入真实使用场景，不由维度加权推导；两者不一致本身就是一条发现。
+- **两级标签** —— L1 是大类、L2 是具体表现；备注必须写到 L2：出在哪、怎么影响使用。
+- **三条分支写明白** —— 非平局、平局、跳过各有各的证据要求；留空永远不是答案。
+- **标签跟着结论走** —— 胜方不挂负向标签、败方不挂正向标签；最常见的低级错误，脚本会拦。
+- **一个拦机械错误的脚本** —— 标签贴反、整体与六维全反、两边备注一字不差、跨维度或跨题复制、空话备注、整题没分出高下。
+- **对边界诚实** —— 脚本只查形式不查事实；事实对不对、维度归类对不对，仍要人看。
+
+相关：[README](./skills/annotation-review/README.zh-CN.md) · [SKILL.md](./skills/annotation-review/SKILL.md) · 下载 <!-- download:annotation-review -->
+
 ## 怎么选
 
 | 技能 | 什么时候用 | 不覆盖什么 | 与谁相邻 |
@@ -204,6 +223,7 @@ ln -s ../../vendor/agent-skills-kit/skills/md-note-writer .claude/skills/md-note
 | `project-docs` | 建立或修复项目的 `docs/` 体系 | 一个人的笔记、变更日志 | `md-note-writer` |
 | `project-iteration` | 在既有代码库里做改动 | 从零新建项目、纯问答 | `project-docs` |
 | `agent-env` | 把 Agent 装到自定义盘、统一它们的记忆 | 写功能、写文档 | `project-iteration` |
+| `annotation-review` | 评审或质检两个模型的产物 | 代码评审、文档写作 | `project-iteration` |
 
 每个技能都在自己的 `SKILL.md` 里写明**什么时候不启用**，并指向该用的那个邻居。
 
