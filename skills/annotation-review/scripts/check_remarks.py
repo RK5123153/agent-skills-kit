@@ -136,7 +136,9 @@ LABEL_MIX_RE = re.compile(r"标签\s*[:：]")
 PRONOUN_RE = re.compile(r"(?<![其自利排唯本忘无小大])他|(?<![其])它|你|(?<![自本唯忘无小大])我|她")
 
 # 平台只提供负向标签的维度：好作品靠备注说明，标签栏留空
-NO_POSITIVE_LABEL_DIMS = {"D1"}
+# D1 指令理解与遵循、D2 材料忠实与事实错误、D3 计算与逻辑，这三维的标签栏只有负向选项
+# （见 references/platform-workflow.md 第六节）
+NO_POSITIVE_LABEL_DIMS = {"D1", "D2", "D3"}
 
 # 不同维度的备注高度雷同的阈值
 NEAR_DUP_RATIO = 0.88
@@ -1090,6 +1092,64 @@ EXPECTED_IN_DIRTY2 = {
     "SECTION_REF", "LABEL_IN_REMARK", "REMARK_NEAR_DUP", "NO_POSITIVE_LABEL",
 }
 
+# 第三组正例：D1、D2、D3 三个硬维度都判平局、双方都没挂标签。
+# 这三维平台只有负向标签，两边都按要求做完了就不该硬造标签：标签栏留空，差异写进备注。
+# 只该出一条警告（每维一条），不该有错。
+TIE_NO_LABEL = """# 标注评审报告
+
+## Q1 平局留空标签栏
+
+### D0 综合满意度
+
+| 单选 | 总备注 |
+| --- | --- |
+| 都好 | 两边都能直接用：左边按 SKU 给出周转天数，右边把三种排期方案的成本区间列齐，谁也没踩实质错误。 |
+
+### D1 指令理解与遵循
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 平局 | | | 题目点名的三样都交了：分仓库的表、备份页、讲述提示，一个不缺。 |
+| B | 平局 | | | 同样三样都齐，只是仓库切分和页序跟左边不一样。 |
+
+### D2 材料忠实与事实错误
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 平局 | | | 材料里的退货率 3.2% 那一列用上了，结论里也引了这个数。 |
+| B | 平局 | | | 促销标记那一列落到了分析里，读完看得出促销的影响。 |
+
+### D3 计算与逻辑
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 平局 | | | 周转天数用日均销量口径，和表头写的期初库存对得上。 |
+| B | 平局 | | | 补货量按材料给的 45 天口径乘平均销量，没混成 30 天。 |
+
+### D4 专业与价值
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | 落地实用亮点 | 附录 C 的无偏性只管 episode 优势，这点判断补进了 PPT 讲述提示。 |
+| B | 更差 | 证据不足/过度断言·负向 | | 断言搜索 QA 多跳全面领先 StepSearch，可 MuSiQue 那项是 StepSearch 高。 |
+
+### D5 信息呈现
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 平局 | | 呈现清晰亮点·正向 | 笔记先答归类再讲方法末尾附证据导航表，回查哪条直接按表找。 |
+| B | 平局 | | 呈现清晰亮点·正向 | 开头元信息表、实验先给结论再给全表，末尾有证据索引。 |
+
+### D6 视觉美感
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 平局 | | 版式设计亮点·正向 | 标题层级、表格、勾选清单统一，公式用 LaTeX 块单独居中。 |
+| B | 平局 | | 版式设计亮点·正向 | 引用块把用途和依据交代了，时长与版权提示都写在里面。 |
+"""
+
+EXPECTED_IN_TIE_NO_LABEL = {"NO_POSITIVE_LABEL"}
+
 # 第三组反例：去 AI 味规则（全部是警告级）
 DIRTY3 = """# 标注评审报告
 
@@ -1502,6 +1562,11 @@ def selftest():
     codes5 = {f.code for f in dirty5}
     missing5 = sorted(EXPECTED_IN_DIRTY5 - codes5)
     dirty5_errors = [f for f in dirty5 if f.level == "ERROR"]
+    _qs6, tie_no_label = check(TIE_NO_LABEL)
+    codes6 = {f.code for f in tie_no_label}
+    missing6 = sorted(EXPECTED_IN_TIE_NO_LABEL - codes6)
+    tie_no_label_extra = sorted(codes6 - EXPECTED_IN_TIE_NO_LABEL)
+    tie_no_label_errors = [f for f in tie_no_label if f.level == "ERROR"]
 
     card_clean = check_card(CARD_CLEAN)
     card_clean_errors = [f for f in card_clean if f.level == "ERROR"]
@@ -1542,6 +1607,15 @@ def selftest():
         print("自检失败：整体与多数维度打架的反例应命中 OVERALL_VS_MAJORITY 且不该有 ERROR：")
         for f in dirty5_errors:
             print("  %s: %s" % (f.code, f.msg))
+    if missing6 or tie_no_label_extra or tie_no_label_errors:
+        ok = False
+        print("自检失败：三个硬维度判平局、双方都没挂标签的正例只该出 NO_POSITIVE_LABEL 警告：")
+        if missing6:
+            print("  缺错误码：%s" % ", ".join(missing6))
+        if tie_no_label_extra:
+            print("  多出的错误码：%s" % ", ".join(tie_no_label_extra))
+        for f in tie_no_label_errors:
+            print("  %s: %s" % (f.code, f.msg))
     if card_clean_errors or card_clean_warns:
         ok = False
         print("自检失败：答题卡正例不该有错也不该有警：")
@@ -1565,12 +1639,14 @@ def selftest():
         print("自检通过：正例 0 错 0 警（三种 D0 形态）；反例命中 %d 类错误（%s）；"
               "新规则反例命中 %d 类（%s）；去 AI 味反例命中 %d 类（%s）；"
               "判断标准反例命中 %d 类（%s）与 %d 类（%s）；"
+              "平局留空标签栏正例只出 %d 类警告（%s）；"
               "答题卡正例 0 错 0 警，反例命中 %d 类（%s）"
               % (len(codes), ", ".join(sorted(codes)),
                  len(codes2), ", ".join(sorted(codes2)),
                  len(codes3), ", ".join(sorted(codes3)),
                  len(codes4), ", ".join(sorted(codes4)),
                  len(codes5), ", ".join(sorted(codes5)),
+                 len(codes6), ", ".join(sorted(codes6)),
                  len(card_codes), ", ".join(sorted(card_codes))))
     return 0 if ok else 1
 
