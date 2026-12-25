@@ -9,3 +9,7 @@ dist/
 
 # 本机安装状态清单（不入库）
 install-state.json
+
+# Python 字节码缓存
+__pycache__/
+*.pyc

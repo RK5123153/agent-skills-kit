@@ -123,7 +123,7 @@ def collect_files(skill_dir):
     """收集技能目录内的文件（相对路径），按路径排序以保证可复现。"""
     out = []
     for base, dirs, files in os.walk(skill_dir):
-        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d != "node_modules")
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__"))
         for fn in sorted(files):
             if fn.startswith("."):
                 continue

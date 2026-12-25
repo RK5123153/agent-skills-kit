@@ -70,7 +70,7 @@ def managed_files(skill_dir):
         return [f for f in CLI_SKILL_FILES if os.path.exists(os.path.join(skill_dir, f))]
     out = []
     for base, dirs, files in os.walk(skill_dir):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "node_modules"]
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__")]
         for fn in sorted(files):
             if fn.startswith("."):
                 continue
