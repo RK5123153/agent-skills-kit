@@ -171,7 +171,7 @@ Phase 5  交付（平台答题卡）
 | `references/judgment.md` | Phase 1–3 必读 | 判断标准：缺陷三级分级、标签怎么贴、整体与三个硬维度怎么对齐 |
 | `references/remarks.md` | Phase 2 必读 | 备注三段式、好坏对照、六类禁忌、怎么去掉 AI 味、逐维度备注要写到什么程度 |
 | `references/de-ai-tone.md` | Phase 2 必读 | 去 AI 味的可检查规则：翻案腔、骨架连接词、条末升华、三件套、够用就停、左右别对称、标注场景专有规矩 |
-| `references/pitfalls.md` | Phase 4 必读 | 四类严禁错误、20 类常见低级错误、自检清单、视觉美感的特殊规则、快速排错 |
+| `references/pitfalls.md` | Phase 4 必读 | 四类严禁错误、23 类常见低级错误、自检清单、视觉美感的特殊规则、快速排错 |
 | `references/platform-workflow.md` | Phase 0 必读 | 取题与判读工作流：拿题面与产物、核对原文原图、平台答题卡真实结构、左右位置怎么核、答题卡怎么生成 |
 | `assets/review-template.md` | Phase 2 起稿 | 评审报告骨架（D0 单选+总备注，D1–D6 两行），脚本按它的表格结构解析 |
 | `assets/card-example.json` | Phase 5 参考 | 答题卡样例数据：七个维度的单选、标签、备注 |
