@@ -1,0 +1,29 @@
+{
+  "name": "annotation-review",
+  "version": "1.0.0",
+  "category": "Quality / Annotation Review",
+  "description": "Review two model outputs side by side: overall judgment first, then seven dimensions with two-level labels and concrete remarks, then a consistency check and a deterministic self-check that catches reversed labels, missing evidence, copied remarks and vague filler. For A/B evaluation of AI outputs, annotation quality control and rubric-based review; not for code review or documentation writing.",
+  "compat": [
+    "claude-code",
+    "cursor",
+    "codex-cli",
+    "opencode"
+  ],
+  "verified": [
+    "claude-code"
+  ],
+  "distribution": "self-contained",
+  "resources": {
+    "references": [
+      "references/dimensions.md",
+      "references/pitfalls.md",
+      "references/remarks.md"
+    ],
+    "assets": [
+      "assets/review-template.md"
+    ],
+    "scripts": [
+      "scripts/check_remarks.py"
+    ]
+  }
+}
