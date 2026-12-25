@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     体检 claude-mem 观察器的网关凭据：比对 .env 与 Claude Code settings.json 里的 token，
     并用 .env 里的 token 实打一次网关。

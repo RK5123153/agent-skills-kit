@@ -222,7 +222,7 @@ annotation-review 是**由模型按需启用**的能力：请求匹配描述时 
 | `md-note-writer` | 把材料做成中文学习笔记 / 教程 / 速查表 | 项目文档 | `project-docs` |
 | `project-docs` | 建立或修复项目的 `docs/` 体系 | 一个人的笔记、变更日志 | `md-note-writer` |
 | `project-iteration` | 在既有代码库里做改动 | 从零新建项目、纯问答 | `project-docs` |
-| `agent-env` | 把 Agent 装到自定义盘、统一它们的记忆 | 写功能、写文档 | `project-iteration` |
+| `agent-env` | 把 Agent 装到自定义盘、统一它们的记忆、在目标盘建机器人、按机器人隔离生图资产库 | 写功能、写文档 | `project-iteration` |
 | `annotation-review` | 评审或质检两个模型的产物 | 代码评审、文档写作 | `project-iteration` |
 
 每个技能都在自己的 `SKILL.md` 里写明**什么时候不启用**，并指向该用的那个邻居。

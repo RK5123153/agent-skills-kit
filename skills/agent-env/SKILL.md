@@ -1,6 +1,6 @@
 ---
 name: agent-env
-description: 在 Windows 上把 Claude Code / Codex / OpenCode / Cursor / MiniMax Code 等多个 Agent 装到自定义目标盘，并让它们共享同一个 claude-mem 记忆库——包括数据布局（junction 与环境变量）、claude-mem 的接入与凭据维护、中文语义检索、以及"跨 Agent 共享知识层、每台机器自留规矩层"的记忆分工。当用户要批量装 Agent、要把程序和数据搬离系统盘、要排查 claude-mem 不写记忆或搜不准、或要给多个 Agent 统一记忆时使用；不覆盖单个 Agent 的功能开发与文档写作。
+description: 在 Windows 上把多个 Agent 装到自定义目标盘、让它们共享同一个 claude-mem 记忆库，并把机器人与生图资产库按机器人隔离开——包括数据布局（junction 与环境变量）、在目标盘创建机器人（一个机器人一个工作区）、claude-mem 的接入与凭据维护、中文语义检索、跨 Agent 的记忆分工、以及生图资产库的读写隔离。当用户要批量装 Agent、要把程序和数据搬离系统盘、要新建机器人并让它直接落在目标盘、要排查 claude-mem 不写记忆或搜不准、要给多个 Agent 统一记忆、或要让每个机器人有各自的生图资产库时使用；不覆盖单个 Agent 的功能开发与文档写作。
 ---
 
 # 多 Agent 环境与统一记忆
@@ -10,8 +10,7 @@ description: 在 Windows 上把 Claude Code / Codex / OpenCode / Cursor / MiniMa
 
 ## 适用场景
 
-用户说这些话时启用：「把这些 Agent 都装到 D 盘 / E 盘，C 盘别越涨越大」「装完还是往 C 盘写」
-「claude-mem 为什么不记了」「搜不准」「想让所有 Agent 共用一份记忆」「换个 Agent 就失忆」。
+用户说这些话时启用：「把这些 Agent 都装到 D 盘 / E 盘，C 盘别越涨越大」「装完还是往 C 盘写」「claude-mem 为什么不记了」「搜不准」「想让所有 Agent 共用一份记忆」「换个 Agent 就失忆」「新建机器人怎么直接落在目标盘」「每个机器人能不能有各自的生图资产库」。
 
 不启用：单个 Agent 的功能开发；项目文档体系（`project-docs`）；学习笔记（`md-note-writer`）；既有代码库里的改动（`project-iteration`）。
 
@@ -24,6 +23,7 @@ description: 在 Windows 上把 Claude Code / Codex / OpenCode / Cursor / MiniMa
 | claude-mem 接入 | 装 → 修钩子形式 → 恢复凭据 → 逐个 Agent 接入 → 中文向量 → 阈值 |
 | 记忆两层 | **知识层**（跨 Agent 共享）归 claude-mem；**规矩层**（身份、硬约束）留在各自 MEMORY.md |
 | 两个体检脚本 | `env-health-check.ps1` 查布局与记忆库；`claude-mem-gateway-check.ps1` 查观察器凭据 |
+| 机器人与资产库 | **一个机器人一个工作区**；资产库读、写各走各的，面板归人 |
 
 一句话记住最关键的那条：**观察器不写记忆，八成是网关 token 轮换了，不是缺账号。**
 
@@ -36,16 +36,12 @@ description: 在 Windows 上把 Claude Code / Codex / OpenCode / Cursor / MiniMa
 ## 流程总览
 
 ```text
-Phase 0  定目标盘与目录标准       0.1 选盘与空间  0.2 标准目录
-  ▼
-Phase 1  先建 junction 与环境变量  1.1 用户级环境变量  1.2 先改名备份再建链接  1.3 关占用程序【人工】
-  ▼
-Phase 2  装工具链与 Agent        2.1 包管理器→语言→CLI  2.2 桌面应用装时选路径
-  ▼
-Phase 3  接 claude-mem           3.1 修钩子形式  3.2 恢复凭据  3.3 逐个 Agent 接入  3.4 中文向量与阈值
-  ▼
-Phase 4  划清记忆分工            4.1 知识层→claude-mem  4.2 规矩层→本地  4.3 一行指针做桥
-  ▼
+Phase 0  定目标盘与目录标准（选盘与空间、标准目录）
+Phase 1  先建 junction 与环境变量（用户级环境变量、先改名备份再建链接、关占用程序【人工】）
+Phase 2  装工具链与 Agent（包管理器→语言→CLI、桌面应用装时选路径）
+Phase 3  接 claude-mem（修钩子形式、恢复凭据、逐个 Agent 接入、中文向量与阈值）
+Phase 4  划清记忆分工（知识层→claude-mem、规矩层→本地、一行指针做桥）
+Phase 5  机器人与资产库（一个机器人一个工作区、资产库按机器人隔离）
 [Checkpoint 验收]   ← 体检脚本全绿才算完
 ```
 
@@ -105,12 +101,7 @@ junction 会**改名**原目录，被占用的目录改名会报「拒绝访问�
 
 claude-mem 的钩子在某些 Claude Code 版本上不生效（钩子配置里用了不被支持的 `args` 字段，
 命令被当无参调用）。装完必跑三件事——修钩子形式、恢复凭据、把 `settings.json` 里不能丢的键补回去：
-
-```bash
-python <skill>/scripts/claude-mem-hooks-fix.py        # 钩子改成命令字符串形式
-python <skill>/scripts/claude-mem-env-restore.py      # 观察器凭据写回 .env
-python <skill>/scripts/claude-mem-settings-restore.py # 向量函数名、wrapper 路径、检索阈值
-```
+`python <skill>/scripts/claude-mem-hooks-fix.py`（钩子改成命令字符串形式）、`claude-mem-env-restore.py`（观察器凭据写回 `.env`）、`claude-mem-settings-restore.py`（向量函数名、wrapper 路径、检索阈值）。
 
 ### 3.2 观察器凭据（最容易误诊的一处）
 
@@ -156,15 +147,16 @@ npx claude-mem restart
 桥是**每个 Agent 的记忆文件顶部写一行指针**。**不要把硬约束放进 claude-mem**：
 阈值之上它可能召回不全，而规矩漏一条就可能出事。详见 `references/memory-architecture.md`。
 
+## Phase 5 —— 机器人与资产库
+
+- **在目标盘创建机器人**：家目录的根固定在 `%USERPROFILE%\.orca`，命令行与环境变量都改不了——创建之前先把它做成指向目标盘的 junction，之后每建一个都直接落盘。步骤、界面与命令的分工、重建流程见 `references/bot-setup.md`。
+- **一个机器人一个工作区**：folder 型项目就地运行、没有 per-bot 隔离，共用会让写入互相覆盖、记忆落进同一个命名空间。每个机器人一个专属目录；**绑定与删除只能走界面**。
+- **生图资产库按机器人隔离**：面板是全局的、做不到自动隔离；但命令行与 MCP 入口可以按进程指定库目录，机器人读只看到自己的、写只落到自己的，全局指针留给人用。方案、脚本与体检见 `references/asset-library.md`。
+
 ## Checkpoint 验收 —— 体检脚本全绿才算完
 
-```powershell
-pwsh -File <skill>/scripts/env-health-check.ps1
-```
-
-它检查：junction 在不在、指向变没变、环境变量设没设、钩子配置里有没有指向已搬走目录的旧路径、
-claude-mem 的 worker 与凭据指纹、记忆库在不在长、文档引用的脚本还在不在。
-退出码 0 = 没有 FAIL 项。
+`pwsh -File <skill>/scripts/env-health-check.ps1` 检查 junction 指向、环境变量、钩子配置里有没有指向已搬走目录的旧路径、
+claude-mem 的 worker 与凭据指纹、记忆库在不在长、文档引用的脚本还在不在。退出码 0 = 没有 FAIL 项。
 
 ## 常见误用
 
@@ -180,6 +172,9 @@ claude-mem 的 worker 与凭据指纹、记忆库在不在长、文档引用的�
 | `references/claude-mem.md` | Phase 3 | 接入全流程、逐个 Agent 的产物、向量模型、阈值 |
 | `references/memory-architecture.md` | Phase 4 | 两层分工、桥怎么搭、覆盖缺口、成本与边界 |
 | `references/troubleshooting.md` | 出问题时 | 按症状查原因与修法 |
+| `references/bot-setup.md` | Phase 5 | 在目标盘创建机器人、界面与命令的分工、一个机器人一个工作区、重建流程、验收 |
+| `references/asset-library.md` | Phase 5 | 插件的约束、读写隔离方案、面板规矩、落地清单、体检、做不到的 |
 | `assets/*.md` | Phase 1 | `env-vars` 环境变量清单模板；`junction-checklist` junction 清单与建法 |
-| `scripts/*.ps1` | 验收时 / 观察器异常时 | `env-health-check` 查布局与记忆库；`claude-mem-gateway-check` 查网关凭据（只出指纹，不出明文） |
+| `scripts/*.ps1` | 验收时 / 观察器异常时 | `env-health-check` 查布局与记忆库；`claude-mem-gateway-check` 查网关凭据（只出指纹，不出明文）；`asset-isolation-check` 查资产库隔离 |
+| `scripts/asset-*.mjs` | 机器人读写资产库时 | `asset-lib` 按 `--root` 查图、登记图片；`asset-mcp-launch` 给机器人起一个只看得见自己库的 MCP 实例 |
 | `manifest.json` | 需要被其它工具识别时 | 机器可读清单：名称、版本、分类、兼容性、分发模型、资源 |

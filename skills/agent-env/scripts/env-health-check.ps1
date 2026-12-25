@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     体检「多 Agent 环境」：布局（junction、环境变量）与 claude-mem 记忆库。
 

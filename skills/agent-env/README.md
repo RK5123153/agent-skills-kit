@@ -39,6 +39,9 @@ Two problems that are usually solved separately, but break each other when they 
 - **Portable by design** — no machine-specific paths, no hard-coded drive letters; the
   scripts take their paths as parameters.
 
+- **One workspace per bot** — folder workspaces run in place with no per-bot isolation, so sharing one means overwriting each other's files and mixing memory namespaces. Each bot gets its own directory; binding and deletion are UI-only.
+- **Asset libraries that actually isolate** — the plugin's panel is global and cannot be split per bot, but its CLI and MCP entry points take the library root per process. A bot reads only its own library and writes only into it; the global pointer stays a human's "which library am I browsing" switch.
+
 ## What it is not
 
 Not a guide to writing project documentation (see `project-docs`), not a note-making

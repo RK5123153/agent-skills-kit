@@ -198,7 +198,7 @@ Links: [README](./skills/annotation-review/README.md) · [SKILL.md](./skills/ann
 | `md-note-writer` | turning material into a Chinese study note / tutorial / cheat sheet | project documentation | `project-docs` |
 | `project-docs` | establishing or repairing a project's `docs/` tree | notes for one person, changelogs | `md-note-writer` |
 | `project-iteration` | changing a codebase that already exists | greenfield projects, pure Q&A | `project-docs` |
-| `agent-env` | installing agents onto a custom drive, unifying their memory | building a feature, writing docs | `project-iteration` |
+| `agent-env` | installing agents onto a custom drive, unifying their memory, creating bots on the target drive, isolating per-bot asset libraries | building a feature, writing docs | `project-iteration` |
 | `annotation-review` | reviewing or QC-ing two model outputs side by side | code review, documentation | `project-iteration` |
 
 Every skill states in its own `SKILL.md` when **not** to use it, and points at the neighbour that does.
