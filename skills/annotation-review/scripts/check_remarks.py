@@ -96,6 +96,10 @@ SECTION_REF_RE = re.compile(r"§\s*\d|第\s*\d+\s*[节部分章]|Chapter\s+\d", 
 # 标签字段混进备注：整段复制时标签会跟着串到别处
 LABEL_MIX_RE = re.compile(r"标签\s*[:：]")
 
+# 备注里用代词称呼两边，或自述核对过程（"我拿原文逐条对过"）：两边一律称"左边""右边"。
+# "其他""其它""自我""利他"这类词不是代词，前面那个字命中时不算。
+PRONOUN_RE = re.compile(r"(?<![其自利排唯本忘无小大])他|(?<![其])它|你|(?<![自本唯忘无小大])我|她")
+
 # 平台只提供负向标签的维度：好作品靠备注说明，标签栏留空
 NO_POSITIVE_LABEL_DIMS = {"D1"}
 
@@ -220,6 +224,12 @@ def check_remark_text(where, remark, line, out):
     if LABEL_MIX_RE.search(remark):
         out.append(Finding("WARN", line, "LABEL_IN_REMARK",
                            "%s 的备注里混进了标签字段，标签要单独列一行" % where))
+    m = PRONOUN_RE.search(remark)
+    if m:
+        out.append(Finding("ERROR", line, "PRONOUN_IN_REMARK",
+                           "%s 的备注里出现了代词「%s」：两边一律称'左边''右边'，"
+                           "不写你/我/他/她/它，也不写'我拿原文逐条对过'这类核对过程"
+                           % (where, m.group(0))))
 
 
 def check_dim(q, d, out):
@@ -561,14 +571,14 @@ DIRTY = """# 标注评审报告
 
 | 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
 | --- | --- | --- | --- | --- |
-| A | 更差 | | | 另一句备注 |
+| A | 更差 | | | 另一句备注，我拿原文逐条对过 |
 | B | 更好 | | | 另一句备注 |
 """
 
 EXPECTED_IN_DIRTY = {
     "WINNER_NEGATIVE", "LOSER_POSITIVE", "NO_EVIDENCE_TEXT", "NO_EVIDENCE",
     "SAME_REMARK_BOTH_SIDES", "COPY_ACROSS_DIMS", "VAGUE", "ALL_OPPOSITE",
-    "REMARK_DUP_RATE",
+    "REMARK_DUP_RATE", "PRONOUN_IN_REMARK",
 }
 
 # 第二组反例：AI 味与平台只有负向标签的维度
