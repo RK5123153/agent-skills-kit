@@ -143,6 +143,17 @@ NO_POSITIVE_LABEL_DIMS = {"D1", "D2", "D3"}
 # 不同维度的备注高度雷同的阈值
 NEAR_DUP_RATIO = 0.88
 
+# 两边各自的称呼：报告里 A=左边、B=右边；答题卡里 left=左边、right=右边
+SIDE_WORDS = {"A": ("左边", "右边"), "B": ("右边", "左边"),
+              "left": ("左边", "右边"), "right": ("右边", "左边")}
+
+# 备注里提到对方时，若对方前面是比较词（"比右边…"），那是对比句，不是只夸对方
+COMPARISON_WORDS = ("比", "跟", "和", "与", "像", "同", "不如", "相比", "较", "相对", "参照")
+
+# 判定密度的告警阈值：七个维度里五个判平局、五个判跳过就过头了
+TIE_HEAVY_LIMIT = 5
+SKIP_HEAVY_LIMIT = 5
+
 # ── 去 AI 味（见 references/de-ai-tone.md）────────────────────────────────────
 
 # 翻案腔："不是 X，而是 Y"这一族——同一个动作换任何字面都要改
@@ -233,6 +244,74 @@ def mirror_key(text):
 def split_sentences(text):
     parts = [p.strip() for p in re.split(r"[。！？!?；;\n]+", text) if p.strip()]
     return parts or ([text.strip()] if text.strip() else [])
+
+
+def other_side_only(remark, own, other):
+    """备注只提对方、没提自己这一边，而且不是"比对方…"的对比句。
+
+    这种备注多半是填错框了：左边的框里写满了夸右边的话。
+    """
+    if not remark or own in remark or other not in remark:
+        return False
+    for m in re.finditer(re.escape(other), remark):
+        prefix = remark[max(0, m.start() - 2):m.start()]
+        if not any(prefix.endswith(w) for w in COMPARISON_WORDS):
+            return True
+    return False
+
+
+def dim_kind(d):
+    """一个维度判成了什么：good / bad / tie / skip / None。
+
+    - 单选形态（综合满意度）：按单选取值分"都好""都坏"
+    - 两行形态：两边都填"平局" → tie（写不出好坏）；两边都填"跳过" → skip
+    """
+    if d.single:
+        v = d.sverdict
+        if v == "都好":
+            return "good"
+        if v == "都坏":
+            return "bad"
+        if v == "跳过":
+            return "skip"
+        return None
+    a, b = d.rows.get("A"), d.rows.get("B")
+    if not a or not b:
+        return None
+    if a.verdict == b.verdict == "跳过":
+        return "skip"
+    if a.verdict == b.verdict == "平局":
+        return "tie"
+    return None
+
+
+def count_kinds(kinds):
+    """数出平局（都好 + 都坏 + 两边都判平局）与跳过各几个。"""
+    c = {"good": 0, "bad": 0, "tie": 0, "skip": 0}
+    for k in kinds:
+        if k in c:
+            c[k] += 1
+    c["tie_total"] = c["good"] + c["bad"] + c["tie"]
+    return c
+
+
+def question_counts(q):
+    """一题里七个维度的平局 / 跳过分布。"""
+    return count_kinds(dim_kind(q.dims[key]) for key in DIMS if key in q.dims)
+
+
+def card_counts(data):
+    """一张答题卡里七个维度的平局 / 跳过分布（平台的单选取值就是"都好""都坏"）。"""
+    kinds = []
+    for d in data.get("dims") or []:
+        kinds.append({"都好": "good", "都坏": "bad", "跳过": "skip"}.get(d.get("choice")))
+    return count_kinds(kinds)
+
+
+def format_counts(c):
+    """小结行：平局数（都好、都坏各几个）与跳过数。"""
+    return ("平局 %d 个（都好 %d、都坏 %d、两边都判平局 %d），跳过 %d 个"
+            % (c["tie_total"], c["good"], c["bad"], c["tie"], c["skip"]))
 
 
 def column_index(header):
@@ -476,6 +555,12 @@ def check_dim(q, d, out):
             out.append(Finding("ERROR", loser.line, "LOSER_POSITIVE",
                                "%s %s 判 %s 更差，却给它挂了正向标签 %s（败方不挂 GOOD）"
                                % (q.name, d.key, loser.side, "；".join(loser.pos))))
+        # 非平局必须两边都有依据：胜方说清好在哪，败方说清差在哪
+        for r in (a, b):
+            if not r.remark:
+                out.append(Finding("ERROR", r.line, "DECIDED_NO_REMARK",
+                                   "%s %s 非平局，%s 的备注不能空着，必须写清楚差在哪"
+                                   % (q.name, d.key, r.side)))
         if not any((r.neg or r.pos) and r.remark for r in (a, b)):
             if (d.key in NO_POSITIVE_LABEL_DIMS and a.remark and b.remark
                     and normalize(a.remark) != normalize(b.remark)):
@@ -513,6 +598,16 @@ def check_dim(q, d, out):
     for r in (a, b):
         if r.remark:
             check_remark_text("%s %s %s" % (q.name, d.key, r.side), r.remark, r.line, out)
+
+    # 备注只夸另一边：多半是把对方的话填进了这一栏
+    for r in (a, b):
+        if not r.remark:
+            continue
+        own, other = SIDE_WORDS[r.side]
+        if other_side_only(r.remark, own, other):
+            out.append(Finding("WARN", r.line, "REMARK_OTHER_SIDE_ONLY",
+                               "%s %s %s 的备注只提到「%s」、没提「%s」：确认是不是填错框"
+                               % (q.name, d.key, r.side, other, own)))
 
     if state in ("decided", "tie") and a.remark and b.remark \
             and normalize(a.remark) == normalize(b.remark):
@@ -734,9 +829,24 @@ def check(text):
         check_copy_in_question(q, out)
         check_near_dup(q, out)
         check_uniform_length(q, out)
+        check_density(q, out)
     check_batch(questions, out)
     out.sort(key=lambda f: (f.line, f.level != "ERROR"))
     return questions, out
+
+
+def check_density(q, out):
+    """一题的判定密度：平局过半、几乎全部跳过，都要回头逐个回看。"""
+    c = question_counts(q)
+    if c["tie_total"] >= TIE_HEAVY_LIMIT:
+        out.append(Finding("WARN", q.line, "TIE_HEAVY",
+                           "%s 七个维度里 %d 个判平局（都好 %d、都坏 %d、两边都判平局 %d）："
+                           "平局超过一半，逐个回看是不是拿平局回避判断"
+                           % (q.name, c["tie_total"], c["good"], c["bad"], c["tie"])))
+    if c["skip"] >= SKIP_HEAVY_LIMIT:
+        out.append(Finding("WARN", q.line, "SKIP_HEAVY",
+                           "%s 七个维度里 %d 个判「跳过」：几乎全部跳过，"
+                           "回头确认是不是拿跳过回避判断" % (q.name, c["skip"])))
 
 
 # ── 答题卡校验 ────────────────────────────────────────────────────────────────
@@ -801,9 +911,26 @@ def check_card(data):
                     err("CARD_PRONOUN_IN_REMARK",
                         "%s %s：备注里出现代词「%s」，两边一律称'左边''右边'"
                         % (name, title, m.group(0)))
+                own, other = SIDE_WORDS[side]
+                if other_side_only(r, own, other):
+                    warn("REMARK_OTHER_SIDE_ONLY",
+                         "%s %s：备注只提到「%s」、没提「%s」：确认是不是填错框"
+                         % (name, title, other, own))
             for t in block.get("tags", []):
                 if t not in opts:
                     err("CARD_BAD_TAG", "%s %s：标签 %r 不在平台清单里" % (name, title, t))
+
+    # 判定密度：平局过半、几乎全部跳过
+    c = card_counts(data)
+    if c["tie_total"] >= TIE_HEAVY_LIMIT:
+        warn("TIE_HEAVY",
+             "答题卡七个维度里 %d 个判平局（都好 %d、都坏 %d）："
+             "平局超过一半，逐个回看是不是拿平局回避判断"
+             % (c["tie_total"], c["good"], c["bad"]))
+    if c["skip"] >= SKIP_HEAVY_LIMIT:
+        warn("SKIP_HEAVY",
+             "答题卡七个维度里 %d 个判「跳过」：几乎全部跳过，"
+             "回头确认是不是拿跳过回避判断" % c["skip"])
 
     # 跨维度备注不雷同
     seen = {}
@@ -1030,7 +1157,7 @@ DIRTY = """# 标注评审报告
 EXPECTED_IN_DIRTY = {
     "WINNER_NEGATIVE", "LOSER_POSITIVE", "NO_EVIDENCE_TEXT", "NO_EVIDENCE",
     "SAME_REMARK_BOTH_SIDES", "COPY_ACROSS_DIMS", "VAGUE", "ALL_OPPOSITE",
-    "REMARK_DUP_RATE", "PRONOUN_IN_REMARK",
+    "REMARK_DUP_RATE", "PRONOUN_IN_REMARK", "DECIDED_NO_REMARK",
 }
 
 # 第二组反例：AI 味与平台只有负向标签的维度
@@ -1148,7 +1275,9 @@ TIE_NO_LABEL = """# 标注评审报告
 | B | 平局 | | 版式设计亮点·正向 | 引用块把用途和依据交代了，时长与版权提示都写在里面。 |
 """
 
-EXPECTED_IN_TIE_NO_LABEL = {"NO_POSITIVE_LABEL"}
+# 这份正例本身有六个维度判平局，正好是新规则要拦的"拿平局回避判断"，
+# 所以 TIE_HEAVY 是预期内的警告
+EXPECTED_IN_TIE_NO_LABEL = {"NO_POSITIVE_LABEL", "TIE_HEAVY"}
 
 # 第三组反例：去 AI 味规则（全部是警告级）
 DIRTY3 = """# 标注评审报告
@@ -1264,6 +1393,61 @@ CLEAN3 = """# 标注评审报告
 | B | 跳过 | | | 题目是纯数据表，没有版式设计空间 |
 """
 
+# 第五组正例：平台自查六条里的机器可判部分都不该报错。
+# 两条备注故意提到对方，但都带比较词（"比右边…""比左边…"），是对比句不是填错框。
+CLEAN4 = """# 标注评审报告
+
+## Q1 自查六条正例
+
+### D0 综合满意度
+
+| 单选 | 总备注 |
+| --- | --- |
+| 左边好 | 左边按 SKU 给出周转天数与补货优先级，采购可以直接照着做；右边只汇总了库存金额，采购看完还得自己排一遍。 |
+
+### D1 指令理解与遵循
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | | 题目要求的按仓库拆分也做了，四个仓各一张表 |
+| B | 更差 | 明确要求遗漏 | | 只有全国汇总，缺题目点名要的按仓库拆分 |
+
+### D2 材料忠实与事实错误
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | | 材料里的退货率 3.2% 用上了，结论里也引了这个数 |
+| B | 更差 | 关键材料遗漏 | | 退货率那一列没用上，结论里也没提 |
+
+### D3 计算与逻辑
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | | 周转天数用日均销量口径，与表头写的期初库存对得上 |
+| B | 更差 | 数据计算错误 | | 周转天数用期末库存除以月销量，量纲不对 |
+
+### D4 专业与价值
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | 落地实用亮点 | 给了 20 个 SKU 的优先级和本周调拨安排，采购照着做就行 |
+| B | 更差 | 结论建议价值不佳 | | 只列了三种排期方案和成本区间，没说该选哪个，也没说为什么这么选 |
+
+### D5 信息呈现
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | 呈现清晰亮点 | 四张表按仓库分列，表头统一，重点行加粗 |
+| B | 更差 | 信息组织呈现不佳 | | 金额与周转天数混在同一列，读者得自己拆 |
+
+### D6 视觉美感
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | 版式设计亮点 | 配色比右边的统一，标题层级也收拢成两级 |
+| B | 更差 | 风格色彩不佳 | | 字号比左边大一档，读者得重新适应 |
+"""
+
 # 第四组反例：硬维度已分出高下，整体却判平局
 DIRTY4 = """# 标注评审报告
 
@@ -1375,6 +1559,166 @@ DIRTY5 = """# 标注评审报告
 """
 
 EXPECTED_IN_DIRTY5 = {"OVERALL_VS_MAJORITY"}
+
+# 第六组反例：平台自查六条里机器能判的三条
+#   Q1 备注只夸另一边（填错框）+ 非平局有一边备注空着
+#   Q2 六个维度里五个判「跳过」
+#   Q3 七个维度里五个判平局
+DIRTY6 = """# 标注评审报告
+
+## Q1 填错框与空备注
+
+### D0 综合满意度
+
+| 单选 | 总备注 |
+| --- | --- |
+| 左边好 | 左边按 SKU 给出周转天数与补货优先级；右边只汇总了库存金额，采购看完还得自己排一遍。 |
+
+### D1 指令理解与遵循
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | | 右边把四个仓各拆一张表，采购直接照着用就行。 |
+| B | 更差 | 明确要求遗漏 | | 只有全国汇总，缺题目点名要的按仓库拆分。 |
+
+### D2 材料忠实与事实错误
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | |  |
+| B | 更差 | 关键材料遗漏 | | 退货率那一列没用上，结论里也没引这个数。 |
+
+### D3 计算与逻辑
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | | 周转天数用日均销量口径，与表头写的期初库存对得上。 |
+| B | 更差 | 数据计算错误 | | 周转天数用期末库存除以月销量，量纲不对。 |
+
+### D4 专业与价值
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | 落地实用亮点 | 给了 20 个 SKU 的优先级和本周调拨安排，采购照着做就行。 |
+| B | 更差 | 结论建议价值不佳 | | 只列了三种排期方案和成本区间，没说该选哪个，也没说为什么这么选。 |
+
+### D5 信息呈现
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | 呈现清晰亮点 | 四张表按仓库分列，表头统一，重点行加粗。 |
+| B | 更差 | 信息组织呈现不佳 | | 金额与周转天数混在同一列，读者得自己拆开。 |
+
+### D6 视觉美感
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 跳过 | | | 题目是纯数据表，没有版式设计空间。 |
+| B | 跳过 | | | 题目是纯数据表，没有版式设计空间。 |
+
+## Q2 几乎全部跳过
+
+### D0 综合满意度
+
+| 单选 | 总备注 |
+| --- | --- |
+| 都好 | 两边都能直接用：左边按 SKU 给周转天数，右边把三种排期方案的成本区间列齐。 |
+
+### D1 指令理解与遵循
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 跳过 | | | 题目只要一张表，指令维度两边无从比较。 |
+| B | 跳过 | | | 题目只要一张表，指令维度两边无从比较。 |
+
+### D2 材料忠实与事实错误
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 跳过 | | | 材料里没有可核对的数值，事实维度不适用。 |
+| B | 跳过 | | | 材料里没有可核对的数值，事实维度不适用。 |
+
+### D3 计算与逻辑
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 跳过 | | | 题目只做定性描述，不涉及任何计算。 |
+| B | 跳过 | | | 题目只做定性描述，不涉及任何计算。 |
+
+### D4 专业与价值
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 跳过 | | | 评分口径由出题方给定，两边都是照抄，不必分高下。 |
+| B | 跳过 | | | 评分口径由出题方给定，两边都是照抄，不必分高下。 |
+
+### D5 信息呈现
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 跳过 | | | 产物是一段纯文本，没有排版维度可评。 |
+| B | 跳过 | | | 产物是一段纯文本，没有排版维度可评。 |
+
+### D6 视觉美感
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | 版式设计亮点 | 标题层级、表格、勾选清单统一，公式用 LaTeX 块单独居中。 |
+| B | 更差 | 风格色彩不佳 | | 配色只有两种灰，重点行没加粗，读者得逐行找。 |
+
+## Q3 平局过半
+
+### D0 综合满意度
+
+| 单选 | 总备注 |
+| --- | --- |
+| 都好 | 两边都够用：左边把补货优先级排到了具体 SKU，右边把三种排期的成本区间列全了。 |
+
+### D1 指令理解与遵循
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 平局 | | | 题目点名的三样都交了：分仓表、备份页、讲述提示。 |
+| B | 平局 | | | 同样三样都齐，只是仓库切分和页序换了种排法。 |
+
+### D2 材料忠实与事实错误
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 平局 | | | 材料里的退货率 3.2% 用上了，结论里也引了这个数。 |
+| B | 平局 | | | 促销标记落到了分析里，读完看得出促销的影响。 |
+
+### D3 计算与逻辑
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 平局 | | | 周转天数用日均销量口径，和表头写的期初库存对得上。 |
+| B | 平局 | | | 补货量按材料给的 45 天口径乘平均销量。 |
+
+### D4 专业与价值
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 更好 | | 落地实用亮点 | 补货优先级排到了具体 SKU，还标了本周调拨的仓。 |
+| B | 更差 | 结论建议价值不佳 | | 三种排期方案和成本区间列了，没说该选哪一种。 |
+
+### D5 信息呈现
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 平局 | | 呈现清晰亮点 | 四张表按仓库分列，重点行加了底色。 |
+| B | 平局 | | 呈现清晰亮点 | 开头的元信息表和摘要各占一段，读者读到第二段才知道主题。 |
+
+### D6 视觉美感
+
+| 模型 | 结论 | 负向标签 | 正向标签 | 备注 |
+| --- | --- | --- | --- | --- |
+| A | 跳过 | | | 两边的产物都是数据表，没有版式设计可评。 |
+| B | 跳过 | | | 两边的产物都是数据表，没有版式设计可评。 |
+"""
+
+EXPECTED_IN_DIRTY6 = {"REMARK_OTHER_SIDE_ONLY", "DECIDED_NO_REMARK",
+                      "SKIP_HEAVY", "TIE_HEAVY"}
 
 CARD_CLEAN = {
     "question": "库存周转分析",
@@ -1525,24 +1869,119 @@ CARD_DIRTY3 = {
 
 EXPECTED_IN_CARD_DIRTY3 = {"HARD_DIM_VS_OVERALL"}
 
+# 答题卡反例：备注只夸另一边 + 平局过半
+CARD_DIRTY4 = {
+    "question": "答题卡反例（填错框与平局过半）",
+    "battleId": "b-5",
+    "left": "模型 1",
+    "right": "模型 2",
+    "dims": [
+        {"name": "综合满意度", "choice": "左边好",
+         "remark": "左边按 SKU 给出周转天数与补货优先级，右边只汇总了库存金额。"},
+        {"name": "指令理解与遵循", "choice": "左边好",
+         "options": ["明确要求遗漏"],
+         "left": {"remark": "右边把四个仓各拆一张表，采购直接照着用。", "tags": []},
+         "right": {"remark": "只有全国汇总，缺题目点名要的按仓库拆分。", "tags": ["明确要求遗漏"]}},
+        {"name": "材料忠实与事实错误", "choice": "都好",
+         "options": ["关键材料遗漏"],
+         "left": {"remark": "材料里的退货率列没用上，结论也没提。", "tags": []},
+         "right": {"remark": "促销标记那一列也没用上，结论里同样没提。", "tags": []}},
+        {"name": "计算与逻辑", "choice": "都好",
+         "options": ["数据计算错误"],
+         "left": {"remark": "周转天数用日均销量口径，与表头写的一致。", "tags": []},
+         "right": {"remark": "周转天数用期末库存除以月销量，量纲不对。", "tags": []}},
+        {"name": "专业与价值", "choice": "都好",
+         "options": ["落地实用亮点·正向"],
+         "left": {"remark": "给了 20 个 SKU 的优先级和本周调拨安排。", "tags": []},
+         "right": {"remark": "给了三种排期方案和对应的成本区间。", "tags": []}},
+        {"name": "信息呈现", "choice": "都好",
+         "options": ["呈现清晰亮点·正向"],
+         "left": {"remark": "四张表按仓库分列，表头统一，重点行加粗。", "tags": []},
+         "right": {"remark": "金额与周转天数混在同一列，读者得自己拆。", "tags": []}},
+        {"name": "视觉美感", "choice": "都好",
+         "options": ["版式设计亮点·正向"],
+         "left": {"remark": "标题层级、表格、勾选清单挺统一，公式单独居中。", "tags": []},
+         "right": {"remark": "开头一个引用块把用途、时长、版权提示说清了。", "tags": []}},
+    ],
+}
+
+EXPECTED_IN_CARD_DIRTY4 = {"REMARK_OTHER_SIDE_ONLY", "TIE_HEAVY"}
+
+# 答题卡反例：六个维度里五个判「跳过」
+CARD_DIRTY5 = {
+    "question": "答题卡反例（几乎全部跳过）",
+    "battleId": "b-6",
+    "left": "模型 1",
+    "right": "模型 2",
+    "dims": [
+        {"name": "综合满意度", "choice": "左边好",
+         "remark": "左边按 SKU 给出周转天数与补货优先级，右边只汇总了库存金额。"},
+        {"name": "指令理解与遵循", "choice": "跳过",
+         "options": ["明确要求遗漏"],
+         "left": {"remark": "题目只要一张表，指令维度两边无从比较。", "tags": []},
+         "right": {"remark": "题目只要一张表，指令维度两边无从比较。", "tags": []}},
+        {"name": "材料忠实与事实错误", "choice": "跳过",
+         "options": ["关键材料遗漏"],
+         "left": {"remark": "材料里没有可核对的数值，事实维度不适用。", "tags": []},
+         "right": {"remark": "材料里没有可核对的数值，事实维度不适用。", "tags": []}},
+        {"name": "计算与逻辑", "choice": "跳过",
+         "options": ["数据计算错误"],
+         "left": {"remark": "题目只做定性描述，不涉及任何计算。", "tags": []},
+         "right": {"remark": "题目只做定性描述，不涉及任何计算。", "tags": []}},
+        {"name": "专业与价值", "choice": "跳过",
+         "options": ["落地实用亮点·正向"],
+         "left": {"remark": "评分口径由出题方给定，两边都是照抄。", "tags": []},
+         "right": {"remark": "评分口径由出题方给定，两边都是照抄。", "tags": []}},
+        {"name": "信息呈现", "choice": "跳过",
+         "options": ["呈现清晰亮点·正向"],
+         "left": {"remark": "产物是一段纯文本，没有排版维度可评。", "tags": []},
+         "right": {"remark": "产物是一段纯文本，没有排版维度可评。", "tags": []}},
+        {"name": "视觉美感", "choice": "左边好",
+         "options": ["版式设计亮点·正向"],
+         "left": {"remark": "标题层级、表格、勾选清单挺统一，公式单独居中。", "tags": []},
+         "right": {"remark": "配色只有两种灰，重点行没加粗，读者得逐行找。", "tags": []}},
+    ],
+}
+
+EXPECTED_IN_CARD_DIRTY5 = {"SKIP_HEAVY"}
+
+
+# 正例各自允许出现的警告：默认一条警告都不该有。
+# 「正例（判断标准）」把综合满意度与 D1/D2/D3/D5 都判成平局，
+# 正是"平局过半"这条新规则要提醒的形状，所以它允许出现 TIE_HEAVY。
+POSITIVE_EXPECTED = {
+    "正例": set(),
+    "正例（新形态）": set(),
+    "正例（判断标准）": {"TIE_HEAVY"},
+    "正例（自查六条）": set(),
+}
+
 
 def selftest():
     ok = True
 
-    for label, sample in (("正例", CLEAN), ("正例（新形态）", CLEAN2), ("正例（判断标准）", CLEAN3)):
+    for label, sample in (("正例", CLEAN), ("正例（新形态）", CLEAN2), ("正例（判断标准）", CLEAN3),
+                          ("正例（自查六条）", CLEAN4)):
         _qs, findings = check(sample)
         errors = [f for f in findings if f.level == "ERROR"]
         warns = [f for f in findings if f.level == "WARN"]
+        expected = POSITIVE_EXPECTED.get(label, set())
         if errors:
             ok = False
             print("自检失败：%s不应有 ERROR，实际：" % label)
             for f in errors:
                 print("  %s: %s" % (f.code, f.msg))
-        if warns:
+        got = {f.code for f in warns}
+        extra = sorted(got - expected)
+        if extra:
             ok = False
-            print("自检失败：%s不应有 WARN，实际：" % label)
+            print("自检失败：%s不该有这些警告，实际：" % label)
             for f in warns:
                 print("  %s: %s" % (f.code, f.msg))
+        missing_w = sorted(expected - got)
+        if missing_w:
+            ok = False
+            print("自检失败：%s应当出现的警告没出现：%s" % (label, ", ".join(missing_w)))
 
     _qs, dirty = check(DIRTY)
     codes = {f.code for f in dirty}
@@ -1567,6 +2006,9 @@ def selftest():
     missing6 = sorted(EXPECTED_IN_TIE_NO_LABEL - codes6)
     tie_no_label_extra = sorted(codes6 - EXPECTED_IN_TIE_NO_LABEL)
     tie_no_label_errors = [f for f in tie_no_label if f.level == "ERROR"]
+    _qs7, dirty6 = check(DIRTY6)
+    codes7 = {f.code for f in dirty6}
+    missing7 = sorted(EXPECTED_IN_DIRTY6 - codes7)
 
     card_clean = check_card(CARD_CLEAN)
     card_clean_errors = [f for f in card_clean if f.level == "ERROR"]
@@ -1582,6 +2024,12 @@ def selftest():
     card_codes3 = {f.code for f in card_dirty3}
     card_missing3 = sorted(EXPECTED_IN_CARD_DIRTY3 - card_codes3)
     card_dirty3_errors = [f for f in card_dirty3 if f.level == "ERROR"]
+    card_dirty4 = check_card(CARD_DIRTY4)
+    card_codes4 = {f.code for f in card_dirty4}
+    card_missing4 = sorted(EXPECTED_IN_CARD_DIRTY4 - card_codes4)
+    card_dirty5 = check_card(CARD_DIRTY5)
+    card_codes5 = {f.code for f in card_dirty5}
+    card_missing5 = sorted(EXPECTED_IN_CARD_DIRTY5 - card_codes5)
 
     if missing:
         ok = False
@@ -1609,13 +2057,16 @@ def selftest():
             print("  %s: %s" % (f.code, f.msg))
     if missing6 or tie_no_label_extra or tie_no_label_errors:
         ok = False
-        print("自检失败：三个硬维度判平局、双方都没挂标签的正例只该出 NO_POSITIVE_LABEL 警告：")
+        print("自检失败：三个硬维度判平局、双方都没挂标签的正例只该出 NO_POSITIVE_LABEL 与 TIE_HEAVY 警告：")
         if missing6:
             print("  缺错误码：%s" % ", ".join(missing6))
         if tie_no_label_extra:
             print("  多出的错误码：%s" % ", ".join(tie_no_label_extra))
         for f in tie_no_label_errors:
             print("  %s: %s" % (f.code, f.msg))
+    if missing7:
+        ok = False
+        print("自检失败：平台自查六条的反例应命中这些错误码却没命中：%s" % ", ".join(missing7))
     if card_clean_errors or card_clean_warns:
         ok = False
         print("自检失败：答题卡正例不该有错也不该有警：")
@@ -1634,20 +2085,30 @@ def selftest():
         print("自检失败：答题卡整体与硬维度打架的反例应命中 HARD_DIM_VS_OVERALL 且不该有 ERROR：")
         for f in card_dirty3_errors:
             print("  %s: %s" % (f.code, f.msg))
+    if card_missing4:
+        ok = False
+        print("自检失败：答题卡填错框与平局过半的反例应命中这些错误码却没命中：%s" % ", ".join(card_missing4))
+    if card_missing5:
+        ok = False
+        print("自检失败：答题卡几乎全部跳过的反例应命中这些错误码却没命中：%s" % ", ".join(card_missing5))
 
     if ok:
-        print("自检通过：正例 0 错 0 警（三种 D0 形态）；反例命中 %d 类错误（%s）；"
+        print("自检通过：正例 0 错 0 警（四种 D0 形态）；反例命中 %d 类错误（%s）；"
               "新规则反例命中 %d 类（%s）；去 AI 味反例命中 %d 类（%s）；"
               "判断标准反例命中 %d 类（%s）与 %d 类（%s）；"
               "平局留空标签栏正例只出 %d 类警告（%s）；"
-              "答题卡正例 0 错 0 警，反例命中 %d 类（%s）"
+              "自查六条反例命中 %d 类（%s）；"
+              "答题卡正例 0 错 0 警，反例命中 %d 类（%s）、%d 类（%s）与 %d 类（%s）"
               % (len(codes), ", ".join(sorted(codes)),
                  len(codes2), ", ".join(sorted(codes2)),
                  len(codes3), ", ".join(sorted(codes3)),
                  len(codes4), ", ".join(sorted(codes4)),
                  len(codes5), ", ".join(sorted(codes5)),
                  len(codes6), ", ".join(sorted(codes6)),
-                 len(card_codes), ", ".join(sorted(card_codes))))
+                 len(codes7), ", ".join(sorted(codes7)),
+                 len(card_codes), ", ".join(sorted(card_codes)),
+                 len(card_codes4), ", ".join(sorted(card_codes4)),
+                 len(card_codes5), ", ".join(sorted(card_codes5))))
     return 0 if ok else 1
 
 
@@ -1674,6 +2135,7 @@ def run_cards(paths):
         warns = len(findings) - errs
         total_err += errs
         total_warn += warns
+        print("小结：%s —— %s" % (data.get("question") or path, format_counts(card_counts(data))))
         print("%s：%d 个维度，%d 错 %d 警" % (path, len(data.get("dims") or []), errs, warns))
     print("合计检查 %d 份答题卡：%d 错 %d 警" % (len(paths), total_err, total_warn))
     if total_err:
@@ -1720,6 +2182,8 @@ def main(argv):
         total_warn += warns
         total_q += len(questions)
         total_d += sum(len(q.dims) for q in questions)
+        for q in questions:
+            print("小结：%s —— %s" % (q.name, format_counts(question_counts(q))))
         print("%s：%d 题、%d 个维度，%d 错 %d 警" % (path, len(questions),
                                                  sum(len(q.dims) for q in questions), errs, warns))
 
