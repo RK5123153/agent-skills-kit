@@ -182,10 +182,11 @@ annotation-review is a **model-invoked capability**: Claude loads it on its own 
 Highlights:
 
 - **Overall judgment first** — made on its own from the real usage scenario, not derived by weighting the dimensions; a mismatch between the two is a finding.
+- **A tie is the last resort** — at most one non-conclusive option per card; before writing one, look for the difference against that dimension's criteria and pick a side as soon as one is better on any of them.
 - **Two-level labels** — L1 category, L2 concrete behaviour; a remark must reach L2: where it is, and how it affects use.
 - **Three branches, stated explicitly** — non-tie, tie and skip each have their own evidence requirements; blank is never an answer.
 - **Labels follow the verdict** — the winner carries no negative labels, the loser no positive ones; the most common low-level mistake, and the script catches it.
-- **A checker for the mechanical errors** — reversed labels, overall opposite to every dimension, identical remarks on both sides, remarks copied across dimensions or questions, filler remarks, reports where nothing was decided.
+- **A checker for the mechanical errors** — reversed labels, overall opposite to every dimension, identical remarks on both sides, remarks copied across dimensions or questions, filler remarks, more than one non-conclusive option per card, reports where nothing was decided.
 - **Honest about its limits** — the script checks form, not truth; factual accuracy and dimension assignment still need a human.
 
 Links: [README](./skills/annotation-review/README.md) · [SKILL.md](./skills/annotation-review/SKILL.md) · Download <!-- download:annotation-review -->

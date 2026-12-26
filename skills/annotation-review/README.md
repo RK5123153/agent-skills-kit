@@ -2,7 +2,7 @@
 
 Review two model outputs side by side — with two-level labels, concrete remarks and a deterministic self-check.
 
-Category: Quality / Annotation Review
+Category: Quality / Annotation Review · Version 1.4.6
 
 ## What it covers
 
@@ -16,11 +16,12 @@ errors, calculation and logic, professional value, information presentation, vis
 ## Highlights
 
 - **Overall judgment first** — the overall call is made on its own, from the real usage scenario, not derived by weighting the dimensions. A mismatch between the two is a finding, not a detail.
-- **Judgment standards, written down** — every defect is graded first (fatal / substantive / minor); only substantive ones decide the verdict or earn a negative label. One defect gets one label, and the overall call has to line up with the three hard dimensions.
+- **A tie is the last resort** — at most one non-conclusive option ("both good" / "both bad" / skip) per card, and before writing one you look for the difference: list what each side actually did against that dimension's criteria, and pick a side as soon as one is better on any of them, even slightly.
+- **Judgment standards, written down** — every defect is graded first (fatal / substantive / minor); only substantive ones earn a negative label. The single choice may also rest on a concrete advantage on the criteria, so the winner needs no label at all where the platform has none to give.
 - **Two-level labels** — L1 is the category, L2 is the concrete behaviour; a remark must reach L2, meaning "where it is" plus "how it affects use".
-- **Three branches, stated explicitly** — a non-tie needs a remark on both sides and at least one label; a tie needs both sides labelled and described; a skip needs a reason. Blank is never an answer.
+- **Three branches, stated explicitly** — a non-tie needs a remark on both sides; a tie needs both sides described; a skip needs a reason. Blank is never an answer.
 - **Labels follow the verdict** — the winner does not carry negative labels, the loser does not carry positive ones. This is the most common low-level mistake and the script catches it.
-- **A checker that catches the mechanical errors** — reversed labels, overall opposite to every dimension, identical remarks on both sides, remarks copied across dimensions or across questions, remarks that are just "more professional", an overall tie while a hard dimension already picked a winner, and reports where nothing was decided.
+- **A checker that catches the mechanical errors** — reversed labels, overall opposite to every dimension, identical remarks on both sides, remarks copied across dimensions or across questions, remarks that are just "more professional", an overall tie while a hard dimension already picked a winner, more than one non-conclusive option per card, and reports where nothing was decided.
 - **Honest about its limits** — the script checks form, not truth. Whether a remark is factually right, whether a dimension was mis-assigned, whether a remark was copied from the prompt: those still need a human.
 
 ## What it is not
