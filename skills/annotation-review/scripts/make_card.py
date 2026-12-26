@@ -6,16 +6,24 @@
 ----
     python scripts/make_card.py <card.json> <out.html>
 
-    python scripts/make_card.py assets/card-example.json "<项目空间>/answer-card.html"
+    python scripts/make_card.py assets/card-example.json "$ORCA_CHAT_SCRATCH_DIR/annotationrobot-answer-card-<对战ID>-<序号>.html"
 
 输出路径随命令行给，脚本里不写死任何路径。
-**只生成到项目空间**：不要往聊天临时目录写文件。
+**生成到会话临时目录**：$ORCA_CHAT_SCRATCH_DIR 是"不往 C 盘写"规矩的唯一例外，主人已同意。
 
-交付时聊天里给三样东西：
+交付方式：页面生成到会话临时目录，在回复里内嵌显示，不另开文件给主人看。
+回复里单独一行写：
 
-    1. card.json —— 过了 `python scripts/check_remarks.py --card <card.json>` 校验（0 错）；
-    2. 带复制按钮的 HTML 答题卡 —— 给它在项目空间里的路径；
-    3. 答题内容 —— 按 assets/review-template.md 的骨架直接在会话里展示。
+    ::orca-visual{file="<纯文件名>" title="答题卡"}
+
+file 只写纯文件名，不写路径。文件名以 `annotationrobot-` 开头，每次新起一个名字，
+不覆盖旧文件；任务结束后，会话临时目录里 `annotationrobot-*.html` 由每日定时清理删除
+（超过 24 小时），正在进行的会话不删。
+
+生成前先过 `python scripts/check_remarks.py --card <card.json>`（0 错）。
+
+内嵌显示的要求（当前输出已符合，别改坏）：页面不设 100vh；不给 body 加侧边距或居中；
+用 Orca 主题变量并带 fallback；单页 512 KB 以内。
 
 答题数据怎么填（字段说明）
 --------------------------

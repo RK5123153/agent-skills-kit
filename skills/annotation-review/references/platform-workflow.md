@@ -9,7 +9,7 @@
 
 1. 登录评测平台（账号密码由主人给），进 viewer
 2. 用唯一对战 ID 搜索，命中后先记下**左右两边分别是谁**
-3. 下载两边的产物 + 参考材料（原文 PDF、附件图）
+3. 下载两边的产物 + 参考材料（原文 PDF、附件图）——**放到项目空间**，不写聊天临时目录
 4. 读原文：抽文本核对事实、公式、作者机构、结论
 5. 看原图与渲染截图：核对图注、坐标轴、图例，以及版式与图片是否正常加载
 
@@ -28,6 +28,7 @@
 
 > 浏览器里也能读：`orca tab create --url <viewer 地址>`，登录后 `orca exec --command "read"` 取页面文字，
 > `orca screenshot` 看版式。命令行取文件（proxy 跟随重定向）更快，浏览器适合看渲染效果。
+> `orca screenshot` 的截图落在聊天临时目录里，看完即删，不留产物。
 
 ---
 
@@ -120,29 +121,40 @@
 
 ---
 
-## 八、生成带复制按钮的答题卡
+## 八、怎么交付答题卡
 
-评完一轮，手工往 13 个框里贴文字容易贴错。用生成器出 HTML，一个框一个复制按钮：
+**答题卡以 HTML 形式内嵌在会话里显示**（Orca 的 `::orca-visual`）：单选、左右备注框、
+复制按钮、标签勾选都在一张卡片里，不另开文件给主人看。
+
+1. **交付前校验**：把答题内容写成临时 `card.json`（放项目空间），跑
+   `python scripts/check_remarks.py --card <card.json>`，0 错才能发；发完删掉临时文件。
+2. **生成 HTML 到会话临时目录**：
 
 ```bash
-# 1. 先填答题数据（字段说明见 scripts/make_card.py 的文件头）
-# 2. 校验：card.json 必须过 --card 校验，0 错才能往下走
-python scripts/check_remarks.py --card <card.json>
-# 3. 生成 HTML。输出路径由命令行给，只生成到项目空间
-python scripts/make_card.py <card.json> "<项目空间>/answer-card.html"
+python scripts/make_card.py <card.json> "$ORCA_CHAT_SCRATCH_DIR/annotationrobot-answer-card-<对战ID>-<序号>.html"
 ```
 
-**交付三件套**（缺一不可）：
+3. **回复里内嵌显示**：单独一行写 `::orca-visual{file="<纯文件名>" title="答题卡"}`——
+   file 只写纯文件名，不写路径。回复里不再重复贴一遍文字版，只附一两句说明
+   （校验结果、有警要说明）。
+4. **文件名**以 `annotationrobot-` 开头，每次新起一个名字，不覆盖旧文件。
 
-1. **答题卡 JSON**：`card.json` 过 `python scripts/check_remarks.py --card <card.json>` 校验，0 错才能往下走。
-2. **带复制按钮的 HTML 答题卡**：`python scripts/make_card.py <card.json> "<项目空间>/answer-card.html"`，
-   **只生成到项目空间**，聊天里直接给这个路径。
-3. **答题内容**：按 `assets/review-template.md` 的骨架**直接在会话里展示**，不另起格式。
+**清理约定**：任务结束后，会话临时目录里 `annotationrobot-*.html` 由每日定时清理删除
+（超过 24 小时）；正在进行的会话不删。
 
-页面不依赖脚本也能看全内容；复制按钮只是省掉逐框选中粘贴。
-**复制按钮的实现不要改成 `focus()`，也不要塞离屏 textarea**——那样会抢焦点、页面会滚动。
+**内嵌显示的要求**（`scripts/make_card.py` 现有输出已符合，别改坏）：
 
-> `::orca-visual` 贴图和写聊天临时目录这两种做法都需要往聊天临时目录写文件，本技能不用。
+| 要求 | 原因 |
+| --- | --- |
+| 页面不设 `100vh` | 内嵌容器自己控高，页面再撑一屏就多一层滚动条 |
+| 不给 `body` 加侧边距或居中 | 内嵌时左右会被卡片边框包住，多余留白撑出空隙 |
+| 用 Orca 主题变量并带 fallback | 深浅色下都要可读，别写死颜色 |
+| 单页 512 KB 以内 | 内嵌是整页读进来的，页面越大越慢 |
+
+复制按钮保持 `navigator.clipboard` 优先、`execCommand` 兜底；
+**不要改成 `focus()`，也不要塞离屏 textarea**——那样会抢焦点、页面会滚动。
+
+> 页面文件写进会话临时目录，是"不往 C 盘写"规矩的唯一例外，主人已同意。
 
 样例数据见 `assets/card-example.json`。
 

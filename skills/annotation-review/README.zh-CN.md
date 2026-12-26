@@ -38,7 +38,7 @@ A/B 对比评审：哪个更好、好在哪、差在哪。方法是**流程 + �
 | `references/de-ai-tone.md` | 去 AI 味的可检查规则，落在 100–300 字短备注上 |
 | `references/pitfalls.md` | 低级错误清单与交付前自检清单 |
 | `references/platform-workflow.md` | 取题、核对原文原图、平台答题卡的真实结构与填法 |
-| `assets/review-template.md` | 评审报告骨架，脚本按它的表格结构解析 |
+| `assets/review-template.md` | 评审报告骨架，脚本按它的表格结构解析——内部起稿与报告模式校验用，不是交付格式 |
 | `assets/card-example.json` | 答题卡样例数据 |
 | `scripts/check_remarks.py` | 校验脚本，`--card` 还能校验答题卡数据 |
 | `scripts/make_card.py` | 把答题卡 JSON 渲染成每个备注框带复制按钮的 HTML |
@@ -53,6 +53,8 @@ python scripts/make_card.py path/to/card.json out.html     # 生成答题卡 HTM
 ```
 
 从 `assets/review-template.md` 起稿，脚本按它的表格结构解析。
+交付是内嵌在会话里的 HTML 答题卡（`::orca-visual`），页面文件生成到会话临时目录，
+不用另外打开文件。
 
 ## 相关
 

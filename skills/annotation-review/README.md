@@ -38,7 +38,7 @@ not a note-writing methodology (see `md-note-writer`), and not a rewrite pass on
 | `references/de-ai-tone.md` | the de-AI rules that can be checked on a 100–300 character remark |
 | `references/pitfalls.md` | the low-level error list and the pre-delivery checklist |
 | `references/platform-workflow.md` | picking up a task, checking against the source, filling the platform answer card |
-| `assets/review-template.md` | the report skeleton the checker parses |
+| `assets/review-template.md` | the report skeleton the checker parses — for drafting and report-mode checks, not the delivery format |
 | `assets/card-example.json` | sample answer-card data |
 | `scripts/check_remarks.py` | the checker; `--card` validates answer-card data too |
 | `scripts/make_card.py` | renders answer-card JSON into an HTML card with a copy button per remark |
@@ -53,6 +53,8 @@ python scripts/make_card.py path/to/card.json out.html     # render the answer c
 ```
 
 Start from `assets/review-template.md`; the checker parses its table structure.
+Delivery is an HTML answer card embedded in the chat (`::orca-visual`), generated into the
+session scratch directory — no extra file for you to open.
 
 ## Links
 
