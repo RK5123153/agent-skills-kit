@@ -1,6 +1,6 @@
 {
   "name": "annotation-review",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "category": "Quality / Annotation Review",
   "description": "Review two model outputs side by side: overall judgment first, then seven dimensions with two-level labels and concrete remarks, then a consistency check and a deterministic self-check that catches reversed labels, missing evidence, copied remarks and vague filler. For A/B evaluation of AI outputs, annotation quality control and rubric-based review; not for code review or documentation writing.",
   "compat": [
