@@ -6,13 +6,16 @@
 ----
     python scripts/make_card.py <card.json> <out.html>
 
-    python scripts/make_card.py assets/card-example.json "$ORCA_CHAT_SCRATCH_DIR/card.html"
-
-生成完把 HTML 贴回聊天：
-
-    ::orca-visual{file="<绝对路径>" title="答题卡"}
+    python scripts/make_card.py assets/card-example.json "<项目空间>/answer-card.html"
 
 输出路径随命令行给，脚本里不写死任何路径。
+**只生成到项目空间**：不要往聊天临时目录写文件。
+
+交付时聊天里给三样东西：
+
+    1. card.json —— 过了 `python scripts/check_remarks.py --card <card.json>` 校验（0 错）；
+    2. 带复制按钮的 HTML 答题卡 —— 给它在项目空间里的路径；
+    3. 答题内容 —— 按 assets/review-template.md 的骨架直接在会话里展示。
 
 答题数据怎么填（字段说明）
 --------------------------
@@ -29,7 +32,8 @@
         tags                该侧要勾的标签，必须是 options 里有的
 
 生成时会校验：单选取值合法、标签在平台清单内、备注里没有"标签"字样、备注不空。
-更完整的检查用 `python scripts/check_remarks.py --card <card.json>`。
+更完整的检查用 `python scripts/check_remarks.py --card <card.json>`
+（判断规则与评审报告共用同一套：标签跟着结论走、平局两边都要有依据、备注文风）。
 
 页面本身不依赖脚本就能看全内容；脚本只负责复制按钮。
 复制按钮的实现是量过的：不抢焦点、不建离屏元素，点完页面不滚动——

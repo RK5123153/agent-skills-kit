@@ -98,14 +98,25 @@
 
 ## 七、左右位置怎么核
 
-平台常把 A/B 交换展示，**"左"和"右"是位置，不是结论**。核法：
+平台常把 A/B 交换展示，**"左"和"右"是位置，不是结论**。
+**左右以 viewer 显示的左右文件列表和接口的 `swapAb` 为准**，
+时间戳只用来确认某个文件属于 modelA 还是 modelB，不用来定左右。
 
-1. 取两边产物的**文件修改时间**（两边文件的 `Last-Modified`，换算成北京时间）。
-2. 对照页面上的"模型a产物时间戳""模型b产物时间戳"。
-3. 时间对上的那一侧就是"模型 a"，另一侧就是"模型 b"——**左还是右，看页面上哪边是模型 a**。
-4. 核完把依据写进答题卡的备注区（说明哪一侧对应哪个时间戳），别只在心里记。
+核法：
 
-> 两边时间都很接近、或者只有一侧能取到时间时，先回文件列表核对内容，再定左右。
+1. 用**完整对战 ID** 在 viewer 搜到这一题，记下页面显示的**左右文件列表**
+   （左边是哪个文件、右边是哪个文件）。
+2. 查接口 `GET /viewer/api/battles/{对战ID}`，读 `modelA`/`modelB` 与 `swapAb`：
+   - `swapAb` 为 false：modelA 在左、modelB 在右；
+   - `swapAb` 为 true：modelB 在左、modelA 在右。
+3. 要确认**某个文件属于 modelA 还是 modelB**，再取两边产物的**文件修改时间**
+   （两边文件的 `Last-Modified`，换算成北京时间），对照页面上的
+   "模型a产物时间戳""模型b产物时间戳"：时间对上的那个文件就是模型 a 的。
+4. 核完把依据写进答题卡的备注区（接口的 `swapAb` 取值、哪一侧对应哪个时间戳），
+   别只在心里记。
+
+> 时间戳只解决"这个文件是谁的"，左右由 viewer 的文件列表和 `swapAb` 决定。
+> 两边时间都很接近、或者只有一侧能取到时间时，回文件列表核对内容再定归属。
 
 ---
 
@@ -115,20 +126,23 @@
 
 ```bash
 # 1. 先填答题数据（字段说明见 scripts/make_card.py 的文件头）
-# 2. 校验：单选取值、标签是否在平台清单内、备注里有没有混进标签字样
+# 2. 校验：card.json 必须过 --card 校验，0 错才能往下走
 python scripts/check_remarks.py --card <card.json>
-# 3. 生成 HTML，落到聊天临时目录
-python scripts/make_card.py <card.json> "$ORCA_CHAT_SCRATCH_DIR/answer-card.html"
+# 3. 生成 HTML。输出路径由命令行给，只生成到项目空间
+python scripts/make_card.py <card.json> "<项目空间>/answer-card.html"
 ```
 
-生成完贴回聊天：
+**交付三件套**（缺一不可）：
 
-```text
-::orca-visual{file="<ORCA_CHAT_SCRATCH_DIR 下的绝对路径>" title="答题卡"}
-```
+1. **答题卡 JSON**：`card.json` 过 `python scripts/check_remarks.py --card <card.json>` 校验，0 错才能往下走。
+2. **带复制按钮的 HTML 答题卡**：`python scripts/make_card.py <card.json> "<项目空间>/answer-card.html"`，
+   **只生成到项目空间**，聊天里直接给这个路径。
+3. **答题内容**：按 `assets/review-template.md` 的骨架**直接在会话里展示**，不另起格式。
 
 页面不依赖脚本也能看全内容；复制按钮只是省掉逐框选中粘贴。
 **复制按钮的实现不要改成 `focus()`，也不要塞离屏 textarea**——那样会抢焦点、页面会滚动。
+
+> `::orca-visual` 贴图和写聊天临时目录这两种做法都需要往聊天临时目录写文件，本技能不用。
 
 样例数据见 `assets/card-example.json`。
 

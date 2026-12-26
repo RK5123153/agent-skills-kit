@@ -36,17 +36,22 @@ Finding = namedtuple("Finding", "level line code msg")
 
 
 class Row(object):
-    """评审表里的一行：某个模型在某个维度上的结论、标签与备注。"""
+    """评审表里的一行：某个模型在某个维度上的结论、标签与备注。
 
-    __slots__ = ("side", "verdict", "neg", "pos", "remark", "line")
+    side 是内部键（报告模式 A/B，答题卡模式也统一用 A/B：左边=A、右边=B）；
+    disp 是给人看的称呼（报告模式 "A"/"B"，答题卡模式 "左模型"/"右模型"）。
+    """
 
-    def __init__(self, side, verdict, neg, pos, remark, line):
+    __slots__ = ("side", "verdict", "neg", "pos", "remark", "line", "disp")
+
+    def __init__(self, side, verdict, neg, pos, remark, line, disp=None):
         self.side = side
         self.verdict = verdict
         self.neg = neg
         self.pos = pos
         self.remark = remark
         self.line = line
+        self.disp = disp if disp is not None else side
 
 
 class Dim(object):
@@ -55,11 +60,17 @@ class Dim(object):
     两种形态：
     - 常规：D1–D6，两行（模型 A / 模型 B），各带结论、标签、备注。
     - 单选：D0 综合满意度，一行「单选 + 总备注」，没有标签（见 assets/review-template.md）。
+
+    disp 是这一维在报错里怎么称呼：报告模式用 D1 这种编号，答题卡模式用平台维度名。
+    only_neg 表示"这一维平台只有负向标签"：
+    - 报告模式没有 options，用常量 NO_POSITIVE_LABEL_DIMS 推断；
+    - 答题卡模式从该维的 options 推断（没有正向标签就是只有负向）。
     """
 
-    __slots__ = ("key", "title", "line", "rows", "header", "single", "sverdict", "sremark")
+    __slots__ = ("key", "title", "line", "rows", "header", "single", "sverdict",
+                 "sremark", "only_neg", "disp")
 
-    def __init__(self, key, title, line):
+    def __init__(self, key, title, line, disp=None):
         self.key = key
         self.title = title
         self.line = line
@@ -68,17 +79,28 @@ class Dim(object):
         self.single = False
         self.sverdict = None
         self.sremark = ""
+        self.only_neg = None
+        self.disp = disp if disp is not None else key
 
 
 class Question(object):
-    """一道题：七个维度的集合。"""
+    """一道题：七个维度的集合。
 
-    __slots__ = ("name", "line", "dims")
+    mode 决定报错里的称呼：report 用「Q1 标题 D1 A」，card 用「标题 维度名 左模型」。
+    sides 是两边的显示名，报告模式是 A/B，答题卡模式是左模型/右模型。
+    """
 
-    def __init__(self, name, line):
+    __slots__ = ("name", "line", "dims", "mode", "sides")
+
+    def __init__(self, name, line, mode="report", sides=None):
         self.name = name
         self.line = line
         self.dims = {}
+        self.mode = mode
+        self.sides = sides if sides is not None else {"A": "A", "B": "B"}
+
+    def side_name(self, side):
+        return self.sides.get(side, side)
 
 DIMS = ["D0", "D1", "D2", "D3", "D4", "D5", "D6"]
 VERDICTS = ("更好", "更差", "平局", "跳过")
@@ -95,8 +117,24 @@ CARD_DIM_ORDER = ("综合满意度", "指令理解与遵循", "材料忠实与�
                   "计算与逻辑", "专业与价值", "信息呈现", "视觉美感")
 CARD_HARD_DIMS = ("指令理解与遵循", "材料忠实与事实错误", "计算与逻辑")
 
-# 报告里用 D1/D2/D3 认，答题卡里用维度名认，两边合起来
-ALL_HARD_DIMS = frozenset(HARD_DIMS) | frozenset(CARD_HARD_DIMS)
+# 平台维度名 → 报告里的维度键。答题卡模式按平台原文认维度，
+# 认出来之后跟报告模式走同一套规则（见 references/platform-workflow.md 第六节）。
+CARD_DIM_KEYS = {
+    "综合满意度": "D0",
+    "指令理解与遵循": "D1",
+    "材料忠实与事实错误": "D2",
+    "计算与逻辑": "D3",
+    "专业与价值": "D4",
+    "信息呈现": "D5",
+    "视觉美感": "D6",
+}
+
+# 平台标签名里带「正向」的是正向标签，其余是负向标签。
+# D1–D3 的标签没有后缀（只有负向标签），D4–D6 带「·负向」「·正向」。
+POSITIVE_TAG_MARK = "正向"
+
+# 报告与答题卡都用 D1/D2/D3 认硬维度
+ALL_HARD_DIMS = frozenset(HARD_DIMS)
 
 Q_RE = re.compile(r"^##\s+(Q\d+)\b\s*(.*)$")
 D_RE = re.compile(r"^###\s+(D[0-6])\b\s*(.*)$")
@@ -349,6 +387,8 @@ def parse(text):
                 issues.append(Finding("ERROR", i, "DUPLICATE_DIM",
                                       "%s 里 %s 出现了两次" % (cur_q.name, key)))
             cur_d = Dim(key, m.group(2).strip(), i)
+            # 报告模式没有 options 清单，用常量推断这一维是不是只有负向标签
+            cur_d.only_neg = key in NO_POSITIVE_LABEL_DIMS
             cur_q.dims[key] = cur_d
             continue
         if cur_d is None or not ROW_RE.match(raw) or SEP_RE.match(raw):
@@ -478,34 +518,39 @@ def check_dim_single(q, d, out):
     """D0 的新形态：一个单选 + 一段总备注，没有标签。"""
     if d.key != "D0":
         out.append(Finding("ERROR", d.line, "SINGLE_ONLY_D0",
-                           "%s %s 用了「单选 + 总备注」，这个形态只有 D0 综合满意度用" % (q.name, d.key)))
+                           "%s %s 用了「单选 + 总备注」，这个形态只有 D0 综合满意度用" % (q.name, d.disp)))
         return
     if d.sverdict is None:
         out.append(Finding("ERROR", d.line, "MISSING_ROW",
-                           "%s %s 缺单选 + 总备注这一行" % (q.name, d.key)))
+                           "%s %s 缺单选 + 总备注这一行" % (q.name, d.disp)))
         return
     if d.sverdict not in SINGLE_VERDICTS:
         out.append(Finding("ERROR", d.line, "BAD_VERDICT",
                            "%s %s 的单选 %r 不合法，只能是 %s"
-                           % (q.name, d.key, d.sverdict, " / ".join(SINGLE_VERDICTS))))
+                           % (q.name, d.disp, d.sverdict, " / ".join(SINGLE_VERDICTS))))
     if d.sverdict == "跳过":
         out.append(Finding("ERROR", d.line, "D0_REQUIRED",
                            "%s 的 D0 综合满意度是必填维度，不能跳过" % q.name))
     if not d.sremark:
         out.append(Finding("ERROR", d.line, "D0_NO_REMARK",
-                           "%s %s 有单选却没有总备注" % (q.name, d.key)))
+                           "%s %s 有单选却没有总备注" % (q.name, d.disp)))
     else:
-        check_remark_text("%s %s 总备注" % (q.name, d.key), d.sremark, d.line, out)
+        check_remark_text("%s %s 总备注" % (q.name, d.disp), d.sremark, d.line, out)
 
 
 def check_dim(q, d, out):
+    """一个维度的全部规则。报告模式与答题卡模式共用这一套。
+
+    两种模式只是喂进来的行不同（报告模式是 A/B 两行，答题卡模式是左/右两块），
+    规则本身只有这一份：标签跟着结论走、平局两边都要有依据、备注要有依据。
+    """
     if d.single:
         check_dim_single(q, d, out)
         return
     for side in ("A", "B"):
         if side not in d.rows:
             out.append(Finding("ERROR", d.line, "MISSING_ROW",
-                               "%s %s 缺少 %s 行" % (q.name, d.key, side)))
+                               "%s %s 缺少 %s 行" % (q.name, d.disp, q.side_name(side))))
     if "A" not in d.rows or "B" not in d.rows:
         return
     a, b = d.rows["A"], d.rows["B"]
@@ -514,7 +559,7 @@ def check_dim(q, d, out):
         if r.verdict not in VERDICTS:
             out.append(Finding("ERROR", r.line, "BAD_VERDICT",
                                "%s %s %s 的结论 %r 不合法，只能是 更好/更差/平局/跳过"
-                               % (q.name, d.key, r.side, r.verdict)))
+                               % (q.name, d.disp, q.side_name(r.side), r.verdict)))
     if a.verdict in VERDICTS and b.verdict in VERDICTS:
         if {a.verdict, b.verdict} == {"更好", "更差"}:
             state = "decided"
@@ -530,19 +575,28 @@ def check_dim(q, d, out):
     if state == "bad":
         if a.verdict in VERDICTS and b.verdict in VERDICTS:
             out.append(Finding("ERROR", d.line, "VERDICT_PAIR",
-                               "%s %s 结论不自洽：A=%s、B=%s（只能是 更好+更差 / 平局+平局 / 跳过+跳过）"
-                               % (q.name, d.key, a.verdict, b.verdict)))
+                               "%s %s 结论不自洽：%s=%s、%s=%s（只能是 更好+更差 / 平局+平局 / 跳过+跳过）"
+                               % (q.name, d.disp, q.side_name("A"), a.verdict,
+                                  q.side_name("B"), b.verdict)))
         return
 
     if d.key == "D0" and state == "skip":
         out.append(Finding("ERROR", d.line, "D0_REQUIRED",
                            "%s 的 D0 综合满意度是必填维度，不能跳过" % q.name))
 
+    # 同一侧不能同时挂负向和正向标签：一边说有问题、一边说做得好，结论会打架
+    for r in (a, b):
+        if r.neg and r.pos:
+            out.append(Finding("ERROR", r.line, "MIXED_POLARITY_LABELS",
+                               "%s %s %s 同时挂了负向标签 %s 和正向标签 %s（同一侧不能既批又夸）"
+                               % (q.name, d.disp, q.side_name(r.side),
+                                  "；".join(r.neg), "；".join(r.pos))))
+
     # 勾了标签就必须写备注
     for r in (a, b):
         if (r.neg or r.pos) and not r.remark:
             out.append(Finding("ERROR", r.line, "LABEL_NO_REMARK",
-                               "%s %s %s 勾了标签却没写备注" % (q.name, d.key, r.side)))
+                               "%s %s %s 勾了标签却没写备注" % (q.name, d.disp, q.side_name(r.side))))
 
     if state == "decided":
         winner = a if a.verdict == "更好" else b
@@ -550,54 +604,55 @@ def check_dim(q, d, out):
         if winner.neg:
             out.append(Finding("ERROR", winner.line, "WINNER_NEGATIVE",
                                "%s %s 判 %s 更好，却给它挂了负向标签 %s（标签与结论相反）"
-                               % (q.name, d.key, winner.side, "；".join(winner.neg))))
+                               % (q.name, d.disp, q.side_name(winner.side), "；".join(winner.neg))))
         if loser.pos:
             out.append(Finding("ERROR", loser.line, "LOSER_POSITIVE",
                                "%s %s 判 %s 更差，却给它挂了正向标签 %s（败方不挂 GOOD）"
-                               % (q.name, d.key, loser.side, "；".join(loser.pos))))
+                               % (q.name, d.disp, q.side_name(loser.side), "；".join(loser.pos))))
         # 非平局必须两边都有依据：胜方说清好在哪，败方说清差在哪
         for r in (a, b):
             if not r.remark:
                 out.append(Finding("ERROR", r.line, "DECIDED_NO_REMARK",
                                    "%s %s 非平局，%s 的备注不能空着，必须写清楚差在哪"
-                                   % (q.name, d.key, r.side)))
+                                   % (q.name, d.disp, q.side_name(r.side))))
         if not any((r.neg or r.pos) and r.remark for r in (a, b)):
-            if (d.key in NO_POSITIVE_LABEL_DIMS and a.remark and b.remark
+            if (d.only_neg and a.remark and b.remark
                     and normalize(a.remark) != normalize(b.remark)):
                 out.append(Finding("WARN", d.line, "NO_POSITIVE_LABEL",
                                    "%s %s 双方都没踩负向表现，而该维度平台只有负向标签：标签栏留空，靠备注写清差异（或改判平局）"
-                                   % (q.name, d.key)))
+                                   % (q.name, d.disp)))
             else:
                 out.append(Finding("ERROR", d.line, "NO_EVIDENCE",
-                                   "%s %s 非平局，至少一个模型要挂标签并写备注" % (q.name, d.key)))
+                                   "%s %s 非平局，至少一边要挂标签并写备注" % (q.name, d.disp)))
     elif state == "tie":
         for r in (a, b):
             if not r.remark:
                 out.append(Finding("ERROR", r.line, "TIE_NEEDS_REMARK",
-                                   "%s %s 判平局，%s 也要写备注" % (q.name, d.key, r.side)))
-        if d.key in NO_POSITIVE_LABEL_DIMS and not any(r.neg or r.pos for r in (a, b)):
+                                   "%s %s 判平局，%s 也要写备注" % (q.name, d.disp, q.side_name(r.side))))
+        if d.only_neg and not any(r.neg or r.pos for r in (a, b)):
             # 平台这一维只有负向标签，双方都没踩负向表现：标签栏只能留空
             if a.remark and b.remark:
                 out.append(Finding("WARN", d.line, "NO_POSITIVE_LABEL",
                                    "%s %s 判平局，但该维度平台只有负向标签、双方都没踩负向表现：标签栏留空，靠备注写清各自做法"
-                                   % (q.name, d.key)))
+                                   % (q.name, d.disp)))
         else:
             for r in (a, b):
                 if not (r.neg or r.pos):
                     out.append(Finding("ERROR", r.line, "TIE_NEEDS_LABELS",
-                                       "%s %s 判平局，%s 也要挂标签" % (q.name, d.key, r.side)))
+                                       "%s %s 判平局，%s 也要挂标签" % (q.name, d.disp, q.side_name(r.side))))
     else:  # skip
         for r in (a, b):
             if r.neg or r.pos:
                 out.append(Finding("WARN", r.line, "SKIP_WITH_LABELS",
-                                   "%s %s 已跳过，%s 却挂了标签" % (q.name, d.key, r.side)))
+                                   "%s %s 已跳过，%s 却挂了标签" % (q.name, d.disp, q.side_name(r.side))))
             if not r.remark:
-                out.append(Finding("WARN", r.line, "SKIP_NO_REASON",
-                                   "%s %s 跳过时没写原因" % (q.name, d.key)))
+                out.append(Finding("WARN", d.line, "SKIP_NO_REASON",
+                                   "%s %s 跳过时没写原因" % (q.name, d.disp)))
 
     for r in (a, b):
         if r.remark:
-            check_remark_text("%s %s %s" % (q.name, d.key, r.side), r.remark, r.line, out)
+            check_remark_text("%s %s %s" % (q.name, d.disp, q.side_name(r.side)),
+                              r.remark, r.line, out)
 
     # 备注只夸另一边：多半是把对方的话填进了这一栏
     for r in (a, b):
@@ -607,12 +662,12 @@ def check_dim(q, d, out):
         if other_side_only(r.remark, own, other):
             out.append(Finding("WARN", r.line, "REMARK_OTHER_SIDE_ONLY",
                                "%s %s %s 的备注只提到「%s」、没提「%s」：确认是不是填错框"
-                               % (q.name, d.key, r.side, other, own)))
+                               % (q.name, d.disp, q.side_name(r.side), other, own)))
 
     if state in ("decided", "tie") and a.remark and b.remark \
             and normalize(a.remark) == normalize(b.remark):
         out.append(Finding("ERROR", b.line, "SAME_REMARK_BOTH_SIDES",
-                           "%s %s 两个模型的备注一字不差（平局也要写清各自的表现）" % (q.name, d.key)))
+                           "%s %s 两边的备注一字不差（平局也要写清各自的表现）" % (q.name, d.disp)))
 
     check_mirrored(q, d, state, out)
 
@@ -634,7 +689,7 @@ def check_mirrored(q, d, state, out):
     if ratio >= MIRROR_RATIO:
         out.append(Finding("WARN", b.line, "MIRRORED_SKELETON",
                            "%s %s 左右两条备注是同一副骨架（相似度 %.2f）：让一边先给事实、另一边先给后果"
-                           % (q.name, d.key, ratio)))
+                           % (q.name, d.disp, ratio)))
 
 
 def d0_tie_value(d0):
@@ -703,7 +758,8 @@ def check_consistency(q, out):
     if d0_winner and judged and all(w != d0_winner for _, w in judged):
         out.append(Finding("ERROR", d0.line, "ALL_OPPOSITE",
                            "%s 整体判断 %s 更好，但 %d 个有结论的维度全部判 %s 更好"
-                           % (q.name, d0_winner, len(judged), judged[0][1])))
+                           % (q.name, q.side_name(d0_winner), len(judged),
+                              q.side_name(judged[0][1]))))
     if not judged:
         out.append(Finding("WARN", d0.line, "NO_DIFFERENCE",
                            "%s 六个维度全是平局或跳过，整题没有分出高下" % q.name))
@@ -851,8 +907,144 @@ def check_density(q, out):
 
 # ── 答题卡校验 ────────────────────────────────────────────────────────────────
 
+# 答题卡的单选取值 → 这一维两边的结论（左边=A、右边=B）。
+# 与报告模式的"更好/更差/平局/跳过"一一对应，所以后面能走同一套规则。
+CARD_VERDICT_PAIR = {
+    "左边好": ("更好", "更差"),
+    "右边好": ("更差", "更好"),
+    "都好": ("平局", "平局"),
+    "都坏": ("平局", "平局"),
+    "跳过": ("跳过", "跳过"),
+}
+
+# 答题卡模式下，这些共享错误码由答题卡自己的检查报（措辞更贴平台表单），
+# 不再重复报一次。
+CARD_SUPPRESSED_CODES = frozenset((
+    "BAD_VERDICT",          # → CARD_BAD_CHOICE
+    "MISSING_ROW",          # → CARD_MISSING_SIDE
+    "D0_NO_REMARK",         # → CARD_EMPTY_REMARK
+    "TIE_NEEDS_REMARK",     # → CARD_EMPTY_REMARK
+    "LABEL_NO_REMARK",      # → CARD_EMPTY_REMARK
+    "LABEL_IN_REMARK",      # → CARD_LABEL_IN_REMARK
+    "PRONOUN_IN_REMARK",    # → CARD_PRONOUN_IN_REMARK
+    "MIRRORED_SKELETON",    # → CARD_MIRRORED
+))
+
+
+def card_tag_polarity(tags):
+    """答题卡的一个标签栏拆成（负向标签，正向标签）。
+
+    平台标签名里带「正向」的是正向标签，其余是负向标签
+    （D1–D3 只有负向标签，名字里没有后缀）。
+    """
+    neg = [t for t in tags if POSITIVE_TAG_MARK not in t]
+    pos = [t for t in tags if POSITIVE_TAG_MARK in t]
+    return neg, pos
+
+
+def card_to_question(data, out):
+    """把一份答题卡转成与评审报告同构的结构，之后走同一套规则。
+
+    结构问题（维度数、单选取值、标签是否在平台清单里、备注框有没有填）
+    在这里查；判断问题（标签跟着结论走、平局两边都要有依据、备注文风）
+    跟报告模式共用 check_dim / check_consistency。
+
+    返回 (question, remarks)：remarks 是 (维度名, 称呼, 备注正文)，
+    供跨维度查重、左右骨架查重用。
+    """
+    def err(code, msg):
+        out.append(Finding("ERROR", 0, code, msg))
+
+    def warn(code, msg):
+        out.append(Finding("WARN", 0, code, msg))
+
+    dims = data.get("dims") or []
+    q = Question("答题卡", 0, mode="card",
+                 sides={"A": "左模型", "B": "右模型"})
+    remarks = []
+
+    for i, d in enumerate(dims):
+        name = d.get("name", "?")
+        choice = d.get("choice")
+        if choice not in CARD_CHOICES:
+            err("CARD_BAD_CHOICE", "%s：单选 %r 不合法，只能是 %s"
+                % (name, choice, " / ".join(CARD_CHOICES)))
+        opts = list(d.get("options") or [])
+        key = CARD_DIM_KEYS.get(name) or ("D%d" % i if i < len(DIMS) else name)
+
+        dim = Dim(key, name, 0, disp=name)
+        # 这一维是不是只有负向标签：看 options 里有没有正向标签
+        dim.only_neg = not any(POSITIVE_TAG_MARK in o for o in opts)
+
+        if key == "D0" or ("remark" in d and not d.get("left") and not d.get("right")):
+            # 综合满意度：一个单选 + 一个总备注框，没有标签
+            r = str(d.get("remark", "")).strip()
+            if not r:
+                err("CARD_EMPTY_REMARK", "%s：总备注是空的" % name)
+            else:
+                remarks.append((name, "总", r))
+                if "标签" in r:
+                    err("CARD_LABEL_IN_REMARK",
+                        "%s：总备注里混进了标签字样，标签只写在标签栏" % name)
+                m = PRONOUN_RE.search(r)
+                if m:
+                    err("CARD_PRONOUN_IN_REMARK",
+                        "%s：总备注里出现代词「%s」，两边一律称'左边''右边'" % (name, m.group(0)))
+            dim.single = True
+            dim.sverdict = choice
+            dim.sremark = r
+            if d.get("left") or d.get("right"):
+                err("CARD_SUMMARY_SHAPE", "%s：综合满意度只有一个总备注框，不分左右" % name)
+        else:
+            if not opts:
+                err("CARD_NO_OPTIONS", "%s：缺 options（平台这一维的标签清单）" % name)
+            va, vb = CARD_VERDICT_PAIR.get(choice, ("", ""))
+            for side, key_side, title in (("left", "A", "左模型"), ("right", "B", "右模型")):
+                block = d.get(side)
+                if not isinstance(block, dict):
+                    err("CARD_MISSING_SIDE", "%s：缺 %s 那一块" % (name, title))
+                    continue
+                r = str(block.get("remark", "")).strip()
+                if not r:
+                    err("CARD_EMPTY_REMARK", "%s %s：备注是空的" % (name, title))
+                    if choice in CARD_TIES:
+                        err("CARD_TIE_NEEDS_REMARK",
+                            "%s 判%s，%s 也要写备注" % (name, choice, title))
+                else:
+                    remarks.append((name, title, r))
+                    if "标签" in r:
+                        err("CARD_LABEL_IN_REMARK",
+                            "%s %s：备注里混进了标签字样，标签只写在标签栏" % (name, title))
+                    m = PRONOUN_RE.search(r)
+                    if m:
+                        err("CARD_PRONOUN_IN_REMARK",
+                            "%s %s：备注里出现代词「%s」，两边一律称'左边''右边'"
+                            % (name, title, m.group(0)))
+                    own, other = SIDE_WORDS[side]
+                    if other_side_only(r, own, other):
+                        warn("REMARK_OTHER_SIDE_ONLY",
+                             "%s %s：备注只提到「%s」、没提「%s」：确认是不是填错框"
+                             % (name, title, other, own))
+                tags = list(block.get("tags") or [])
+                for t in tags:
+                    if t not in opts:
+                        err("CARD_BAD_TAG", "%s %s：标签 %r 不在平台清单里" % (name, title, t))
+                neg, pos = card_tag_polarity(tags)
+                dim.rows[key_side] = Row(key_side, va if key_side == "A" else vb,
+                                         neg, pos, r, 0, disp=title)
+        if key in q.dims:
+            err("CARD_DUP_DIM", "%s：维度重复了（%r 出现了两次）" % (name, name))
+        q.dims[key] = dim
+    return q, remarks
+
+
 def check_card(data):
-    """校验一份答题卡 JSON（见 assets/card-example.json）。"""
+    """校验一份答题卡 JSON（见 assets/card-example.json）。
+
+    答题卡和评审报告走同一套判断规则：先把答题卡转成报告的结构，
+    再用 check_dim / check_consistency 查标签与结论是否对得上、备注写得够不够。
+    平台表单特有的问题（单选取值、标签是否在清单里、备注框空没空）单独查。
+    """
     out = []
 
     def err(code, msg):
@@ -865,72 +1057,25 @@ def check_card(data):
     if len(dims) != 7:
         err("CARD_DIM_COUNT", "答题卡有 %d 个维度，平台是 7 个" % len(dims))
 
-    remarks = []
-    for d in dims:
-        name = d.get("name", "?")
-        choice = d.get("choice")
-        if choice not in CARD_CHOICES:
-            err("CARD_BAD_CHOICE", "%s：单选 %r 不合法，只能是 %s"
-                % (name, choice, " / ".join(CARD_CHOICES)))
-        opts = list(d.get("options") or [])
-        if "remark" in d:
-            # 综合满意度：一个总备注框，没有标签
-            r = str(d.get("remark", "")).strip()
-            if not r:
-                err("CARD_EMPTY_REMARK", "%s：总备注是空的" % name)
-            else:
-                remarks.append((name, "总", r))
-                if "标签" in r:
-                    err("CARD_LABEL_IN_REMARK", "%s：总备注里混进了标签字样，标签只写在标签栏" % name)
-                m = PRONOUN_RE.search(r)
-                if m:
-                    err("CARD_PRONOUN_IN_REMARK",
-                        "%s：总备注里出现代词「%s」，两边一律称'左边''右边'" % (name, m.group(0)))
-            if d.get("left") or d.get("right"):
-                err("CARD_SUMMARY_SHAPE", "%s：综合满意度只有一个总备注框，不分左右" % name)
-            continue
-        if not opts:
-            err("CARD_NO_OPTIONS", "%s：缺 options（平台这一维的标签清单）" % name)
-        for side, title in (("left", "左模型"), ("right", "右模型")):
-            block = d.get(side)
-            if not isinstance(block, dict):
-                err("CARD_MISSING_SIDE", "%s：缺 %s 那一块" % (name, title))
-                continue
-            r = str(block.get("remark", "")).strip()
-            if not r:
-                err("CARD_EMPTY_REMARK", "%s %s：备注是空的" % (name, title))
-                if choice in CARD_TIES:
-                    err("CARD_TIE_NEEDS_REMARK", "%s 判%s，%s 也要写备注" % (name, choice, title))
-            else:
-                remarks.append((name, title, r))
-                if "标签" in r:
-                    err("CARD_LABEL_IN_REMARK",
-                        "%s %s：备注里混进了标签字样，标签只写在标签栏" % (name, title))
-                m = PRONOUN_RE.search(r)
-                if m:
-                    err("CARD_PRONOUN_IN_REMARK",
-                        "%s %s：备注里出现代词「%s」，两边一律称'左边''右边'"
-                        % (name, title, m.group(0)))
-                own, other = SIDE_WORDS[side]
-                if other_side_only(r, own, other):
-                    warn("REMARK_OTHER_SIDE_ONLY",
-                         "%s %s：备注只提到「%s」、没提「%s」：确认是不是填错框"
-                         % (name, title, other, own))
-            for t in block.get("tags", []):
-                if t not in opts:
-                    err("CARD_BAD_TAG", "%s %s：标签 %r 不在平台清单里" % (name, title, t))
+    q, remarks = card_to_question(data, out)
 
-    # 判定密度：平局过半、几乎全部跳过
-    c = card_counts(data)
-    if c["tie_total"] >= TIE_HEAVY_LIMIT:
-        warn("TIE_HEAVY",
-             "答题卡七个维度里 %d 个判平局（都好 %d、都坏 %d）："
-             "平局超过一半，逐个回看是不是拿平局回避判断"
-             % (c["tie_total"], c["good"], c["bad"]))
-    if c["skip"] >= SKIP_HEAVY_LIMIT:
-        warn("SKIP_HEAVY",
-             "答题卡七个维度里 %d 个判「跳过」：几乎全部跳过，"
-             "回头确认是不是拿跳过回避判断" % c["skip"])
+    # 判断规则：与评审报告共用同一套
+    # 标签跟着结论走、平局两边都要有依据、非平局要有标签、备注文风，
+    # 全部走 check_dim / check_consistency。
+    shared = []
+    for key in DIMS:
+        d = q.dims.get(key)
+        if d is not None:
+            check_dim(q, d, shared)
+    check_consistency(q, shared)
+
+    for f in shared:
+        if f.code in CARD_SUPPRESSED_CODES:
+            continue
+        if f.level == "ERROR":
+            err(f.code, f.msg)
+        else:
+            warn(f.code, f.msg)
 
     # 跨维度备注不雷同
     seen = {}
@@ -963,30 +1108,17 @@ def check_card(data):
                      "%s %s 的备注与 %s %s 几乎一样（相似度 %.2f），不同维度要写各自的对应表现"
                      % (n2, s2, n1, s1, ratio))
 
-    # 整体与分维度是否对齐（见 references/judgment.md 第三节）
-    overall_choice = None
-    dim_winners = []
-    for i, d in enumerate(dims):
-        name = d.get("name", "?")
-        choice = d.get("choice")
-        winner = "A" if choice == "左边好" else ("B" if choice == "右边好" else None)
-        if name == "综合满意度" or (i == 0 and "options" not in d):
-            overall_choice = choice
-            continue
-        key = name if name in CARD_DIM_ORDER else (
-            CARD_DIM_ORDER[i] if i < len(CARD_DIM_ORDER) else name)
-        dim_winners.append((key, winner))
-    judged = [(k, w) for k, w in dim_winners if w]
-    overall_winner = None
-    if overall_choice == "左边好":
-        overall_winner = "A"
-    elif overall_choice == "右边好":
-        overall_winner = "B"
-    align_out = []
-    check_overall_alignment("答题卡", 0, overall_choice if overall_choice in CARD_TIES else None,
-                            overall_winner, judged, align_out)
-    for f in align_out:
-        warn(f.code, f.msg)
+    # 判定密度：平局过半、几乎全部跳过
+    c = card_counts(data)
+    if c["tie_total"] >= TIE_HEAVY_LIMIT:
+        warn("TIE_HEAVY",
+             "答题卡七个维度里 %d 个判平局（都好 %d、都坏 %d）："
+             "平局超过一半，逐个回看是不是拿平局回避判断"
+             % (c["tie_total"], c["good"], c["bad"]))
+    if c["skip"] >= SKIP_HEAVY_LIMIT:
+        warn("SKIP_HEAVY",
+             "答题卡七个维度里 %d 个判「跳过」：几乎全部跳过，"
+             "回头确认是不是拿跳过回避判断" % c["skip"])
     return out
 
 
@@ -1734,8 +1866,8 @@ CARD_CLEAN = {
          "right": {"remark": "只有全国汇总，缺题目点名要的按仓库拆分。", "tags": ["明确要求遗漏"]}},
         {"name": "材料忠实与事实错误", "choice": "都好",
          "options": ["材料理解错误或幻觉", "关键材料遗漏", "外部事实错误"],
-         "left": {"remark": "材料里的退货率列没用上，结论也没提。", "tags": []},
-         "right": {"remark": "促销标记那一列也没用上，结论里同样没提。", "tags": []}},
+         "left": {"remark": "材料里的退货率列没用上，结论也没提。", "tags": ["关键材料遗漏"]},
+         "right": {"remark": "促销标记那一列也没用上，结论里同样没提。", "tags": ["关键材料遗漏"]}},
         {"name": "计算与逻辑", "choice": "左边好",
          "options": ["数据计算错误", "产物自相矛盾"],
          "left": {"remark": "周转天数用日均销量口径，与表头写的一致。", "tags": []},
@@ -1747,7 +1879,7 @@ CARD_CLEAN = {
         {"name": "信息呈现", "choice": "都好",
          "options": ["信息组织呈现不佳·负向", "呈现清晰亮点·正向"],
          "left": {"remark": "四张表按仓库分列，表头统一，重点行加粗。", "tags": ["呈现清晰亮点·正向"]},
-         "right": {"remark": "金额与周转天数混在同一列，读者得自己拆。", "tags": []}},
+         "right": {"remark": "金额与周转天数混在同一列，读者得自己拆。", "tags": ["信息组织呈现不佳·负向"]}},
         {"name": "视觉美感", "choice": "都好",
          "options": ["排版布局不佳·负向", "版式设计亮点·正向"],
          "left": {"remark": "标题层级、表格、勾选清单挺统一，公式单独居中。", "tags": ["版式设计亮点·正向"]},
@@ -1821,11 +1953,11 @@ CARD_DIRTY2 = {
         {"name": "信息呈现", "choice": "都好",
          "options": ["信息组织呈现不佳·负向", "呈现清晰亮点·正向"],
          "left": {"remark": "四张表按仓库分列，表头统一，重点行加粗。", "tags": ["呈现清晰亮点·正向"]},
-         "right": {"remark": "开头一张元信息表，实验部分先给结论再给全表。", "tags": []}},
+         "right": {"remark": "开头一张元信息表，实验部分先给结论再给全表。", "tags": ["呈现清晰亮点·正向"]}},
         {"name": "视觉美感", "choice": "都好",
          "options": ["排版布局不佳·负向", "版式设计亮点·正向"],
-         "left": {"remark": "标题层级、表格、勾选清单挺统一，公式单独居中。", "tags": []},
-         "right": {"remark": "开头一个引用块把用途、时长、版权提示说清了。", "tags": []}},
+         "left": {"remark": "标题层级、表格、勾选清单挺统一，公式单独居中。", "tags": ["版式设计亮点·正向"]},
+         "right": {"remark": "开头一个引用块把用途、时长、版权提示说清了。", "tags": ["版式设计亮点·正向"]}},
     ],
 }
 
@@ -1854,16 +1986,16 @@ CARD_DIRTY3 = {
          "right": {"remark": "周转天数用期末库存除以月销量，量纲不对。", "tags": []}},
         {"name": "专业与价值", "choice": "都好",
          "options": ["专业方法使用不佳·负向", "落地实用亮点·正向"],
-         "left": {"remark": "给了 20 个 SKU 的优先级和本周调拨安排。", "tags": []},
-         "right": {"remark": "给了三种排期方案和对应的成本区间。", "tags": []}},
+         "left": {"remark": "给了 20 个 SKU 的优先级和本周调拨安排。", "tags": ["落地实用亮点·正向"]},
+         "right": {"remark": "给了三种排期方案和对应的成本区间。", "tags": ["落地实用亮点·正向"]}},
         {"name": "信息呈现", "choice": "都好",
          "options": ["信息组织呈现不佳·负向", "呈现清晰亮点·正向"],
-         "left": {"remark": "四张表按仓库分列，表头统一，重点行加粗。", "tags": []},
-         "right": {"remark": "开头一张元信息表，实验部分先给结论再给全表。", "tags": []}},
+         "left": {"remark": "四张表按仓库分列，表头统一，重点行加粗。", "tags": ["呈现清晰亮点·正向"]},
+         "right": {"remark": "开头一张元信息表，实验部分先给结论再给全表。", "tags": ["呈现清晰亮点·正向"]}},
         {"name": "视觉美感", "choice": "都好",
          "options": ["排版布局不佳·负向", "版式设计亮点·正向"],
-         "left": {"remark": "标题层级、表格、勾选清单挺统一，公式单独居中。", "tags": []},
-         "right": {"remark": "开头一个引用块把用途、时长、版权提示说清了。", "tags": []}},
+         "left": {"remark": "标题层级、表格、勾选清单挺统一，公式单独居中。", "tags": ["版式设计亮点·正向"]},
+         "right": {"remark": "开头一个引用块把用途、时长、版权提示说清了。", "tags": ["版式设计亮点·正向"]}},
     ],
 }
 
@@ -1944,6 +2076,144 @@ CARD_DIRTY5 = {
 }
 
 EXPECTED_IN_CARD_DIRTY5 = {"SKIP_HEAVY"}
+
+
+# ── 答题卡逐条规则的用例 ──────────────────────────────────────────────────────
+#
+# 答题卡模式与报告模式共用同一套规则，所以每条核心规则在答题卡里也要能拦住。
+# 下面每条规则各有一个坏例子（会报错或报警告）和一个好例子（能通过）。
+# 用一个 builder 拼出来，改动时不用手写七份重复的维度。
+
+def card_of(question, dims):
+    return {"question": question, "battleId": "b-x", "left": "模型 1",
+            "right": "模型 2", "dims": dims}
+
+
+def card_dim(name, choice, options, left_remark, left_tags, right_remark, right_tags):
+    return {"name": name, "choice": choice, "options": list(options),
+            "left": {"remark": left_remark, "tags": list(left_tags)},
+            "right": {"remark": right_remark, "tags": list(right_tags)}}
+
+
+# 七个维度的默认选项表（照抄平台原文，见 references/platform-workflow.md 第六节）
+OPTS_D1 = ["目标或约束违背", "明确要求遗漏"]
+OPTS_D2 = ["材料理解错误或幻觉", "关键材料遗漏", "外部事实错误"]
+OPTS_D3 = ["数据计算错误", "产物自相矛盾"]
+OPTS_D4 = ["专业方法使用不佳·负向", "证据不足/过度断言·负向", "结论建议价值不佳·负向",
+           "专业权威亮点·正向", "洞察深入亮点·正向", "落地实用亮点·正向"]
+OPTS_D5 = ["信息组织呈现不佳·负向", "表述不清或冗余·负向", "呈现清晰亮点·正向"]
+OPTS_D6 = ["排版布局不佳·负向", "风格色彩不佳·负向", "版式设计亮点·正向",
+           "风格适配亮点·正向", "素材契合亮点·正向"]
+
+# 一份七维都合规的答题卡骨架：各维的具体内容由用例覆盖
+def card_base(question, d1=None, d2=None, d3=None, d4=None, d5=None, d6=None,
+              overall="左边好", overall_remark="左边按 SKU 给出周转天数与补货优先级，采购可以直接照着做。"):
+    def pick(over, name):
+        return over if over is not None else name
+    return card_of(question, [
+        {"name": "综合满意度", "choice": overall, "remark": overall_remark},
+        pick(d1, card_dim("指令理解与遵循", "左边好", OPTS_D1,
+                          "题目要求的按仓库拆分也做了，四个仓各一张表。", [],
+                          "只有全国汇总，缺题目点名要的按仓库拆分。", ["明确要求遗漏"])),
+        pick(d2, card_dim("材料忠实与事实错误", "都好", OPTS_D2,
+                          "材料里的退货率列没用上，结论也没提。", ["关键材料遗漏"],
+                          "促销标记那一列也没用上，结论里同样没提。", ["关键材料遗漏"])),
+        pick(d3, card_dim("计算与逻辑", "左边好", OPTS_D3,
+                          "周转天数用日均销量口径，与表头写的一致。", [],
+                          "周转天数用期末库存除以月销量，量纲不对。", ["数据计算错误"])),
+        pick(d4, card_dim("专业与价值", "都好", OPTS_D4,
+                          "给了 20 个 SKU 的优先级和本周调拨安排。", ["落地实用亮点·正向"],
+                          "给了三种排期方案和对应的成本区间。", ["落地实用亮点·正向"])),
+        pick(d5, card_dim("信息呈现", "都好", OPTS_D5,
+                          "四张表按仓库分列，表头统一，重点行加粗。", ["呈现清晰亮点·正向"],
+                          "金额与周转天数混在同一列，读者得自己拆。", ["信息组织呈现不佳·负向"])),
+        pick(d6, card_dim("视觉美感", "都好", OPTS_D6,
+                          "标题层级、表格、勾选清单挺统一，公式单独居中。", ["版式设计亮点·正向"],
+                          "开头一个引用块把用途、时长、版权提示说清了。", ["版式设计亮点·正向"])),
+    ])
+
+
+# 规则一：胜方不挂负向标签、败方不挂正向标签
+CARD_BAD_WINNER_LABEL = card_base(
+    "答题卡（胜方挂了负向标签）",
+    d1=card_dim("指令理解与遵循", "左边好", OPTS_D1,
+                "题目要求的按仓库拆分也做了，四个仓各一张表。", ["明确要求遗漏"],
+                "只有全国汇总，缺题目点名要的按仓库拆分。", []))
+CARD_BAD_LOSER_LABEL = card_base(
+    "答题卡（败方挂了正向标签）",
+    d4=card_dim("专业与价值", "左边好", OPTS_D4,
+                "给了 20 个 SKU 的优先级和本周调拨安排。", ["落地实用亮点·正向"],
+                "只列了三种排期方案和对应的成本区间，没说该选哪个。", ["落地实用亮点·正向"]))
+
+# 规则二：平局两行都要有标签和备注；
+# 有正向标签的维度（D4–D6）两行都必须有标签，
+# 只有负向标签的维度（D1–D3）两行都没标签时给警告，不报错。
+CARD_BAD_TIE_NO_LABEL = card_base(
+    "答题卡（有正向标签的维度判平局但一边没挂标签）",
+    d4=card_dim("专业与价值", "都好", OPTS_D4,
+                "给了 20 个 SKU 的优先级和本周调拨安排。", ["落地实用亮点·正向"],
+                "只列了三种排期方案和对应的成本区间，没说该选哪个。", []))
+CARD_TIE_ONLY_NEGATIVE = card_base(
+    "答题卡（只有负向标签的维度判平局且两边都没挂标签）",
+    d2=card_dim("材料忠实与事实错误", "都好", OPTS_D2,
+                "材料里的退货率列没用上，结论也没提。", [],
+                "促销标记那一列也没用上，结论里同样没提。", []))
+
+# 规则三：非平局至少一方有标签并写了备注
+# （这一维有正向标签，两边都没挂标签就没有任何依据可查）
+CARD_BAD_NO_EVIDENCE = card_base(
+    "答题卡（非平局但两边都没挂标签）",
+    d4=card_dim("专业与价值", "左边好", OPTS_D4,
+                "给了 20 个 SKU 的优先级和本周调拨安排。", [],
+                "只列了三种排期方案和对应的成本区间，没说该选哪个。", []))
+
+# 规则四：同一侧同一维度不同时挂负向和正向标签
+CARD_BAD_MIXED_POLARITY = card_base(
+    "答题卡（同一侧同时挂负向和正向标签）",
+    d4=card_dim("专业与价值", "都好", OPTS_D4,
+                "给了 20 个 SKU 的优先级和本周调拨安排。",
+                ["落地实用亮点·正向", "结论建议价值不佳·负向"],
+                "给了三种排期方案和对应的成本区间。", ["落地实用亮点·正向"]))
+
+# 规则五：每条备注都要过文风检查（空话词、§ 指代、翻案腔等）
+CARD_BAD_REMARK_VAGUE = card_base(
+    "答题卡（备注只写空话）",
+    d1=card_dim("指令理解与遵循", "左边好", OPTS_D1,
+                "这一段写得更专业，读起来更清晰。", [],
+                "只有全国汇总，缺题目点名要的按仓库拆分。", ["明确要求遗漏"]))
+CARD_BAD_REMARK_SECTION = card_base(
+    "答题卡（备注用章节号指代位置）",
+    d1=card_dim("指令理解与遵循", "左边好", OPTS_D1,
+                "§6.4 这一段按仓库拆了表，四个仓各一张。", [],
+                "只有全国汇总，缺题目点名要的按仓库拆分。", ["明确要求遗漏"]))
+
+# 上面对应的正例：七维都合规，0 错 0 警
+CARD_GOOD = card_base("答题卡正例")
+
+# 逐条规则的正例（各条规则的坏例子只坏在这一条上，其余维度都合规）
+CARD_RULE_GOOD = {
+    "WINNER_NEGATIVE": CARD_GOOD,
+    "LOSER_POSITIVE": CARD_GOOD,
+    "TIE_NEEDS_LABELS": CARD_GOOD,
+    "NO_EVIDENCE": CARD_GOOD,
+    "MIXED_POLARITY_LABELS": CARD_GOOD,
+    "VAGUE": CARD_GOOD,
+    "SECTION_REF": CARD_GOOD,
+}
+
+# 逐条规则的坏例子 → 应当命中的错误码
+CARD_RULE_BAD = {
+    "WINNER_NEGATIVE": (CARD_BAD_WINNER_LABEL, "WINNER_NEGATIVE"),
+    "LOSER_POSITIVE": (CARD_BAD_LOSER_LABEL, "LOSER_POSITIVE"),
+    "TIE_NEEDS_LABELS": (CARD_BAD_TIE_NO_LABEL, "TIE_NEEDS_LABELS"),
+    "NO_EVIDENCE": (CARD_BAD_NO_EVIDENCE, "NO_EVIDENCE"),
+    "MIXED_POLARITY_LABELS": (CARD_BAD_MIXED_POLARITY, "MIXED_POLARITY_LABELS"),
+    "VAGUE": (CARD_BAD_REMARK_VAGUE, "VAGUE"),
+    "SECTION_REF": (CARD_BAD_REMARK_SECTION, "SECTION_REF"),
+}
+
+# 只有负向标签的维度判平局、两边都没挂标签：给警告，不报错
+EXPECTED_WARN_ONLY = {"NO_POSITIVE_LABEL"}
 
 
 # 正例各自允许出现的警告：默认一条警告都不该有。
@@ -2092,13 +2362,44 @@ def selftest():
         ok = False
         print("自检失败：答题卡几乎全部跳过的反例应命中这些错误码却没命中：%s" % ", ".join(card_missing5))
 
+    # 逐条规则：答题卡模式也必须拦得住，每条各一个坏例子与一个好例子
+    card_rule_bad_codes = {}
+    for rule, (bad_card, code) in sorted(CARD_RULE_BAD.items()):
+        found = {f.code for f in check_card(bad_card)}
+        card_rule_bad_codes[rule] = found
+        if code not in found:
+            ok = False
+            print("自检失败：答题卡模式的「%s」规则应报错却没报（错误码 %s）" % (rule, code))
+    for rule, good_card in sorted(CARD_RULE_GOOD.items()):
+        bad = [f for f in check_card(good_card) if f.level == "ERROR"]
+        if bad:
+            ok = False
+            print("自检失败：答题卡模式的「%s」规则不该误伤正例，实际：" % rule)
+            for f in bad:
+                print("  %s: %s" % (f.code, f.msg))
+
+    # 只有负向标签的维度判平局且两边都没挂标签：只给警告，不报错
+    tie_neg = check_card(CARD_TIE_ONLY_NEGATIVE)
+    tie_neg_codes = {f.code for f in tie_neg}
+    tie_neg_errors = [f for f in tie_neg if f.level == "ERROR"]
+    if tie_neg_errors:
+        ok = False
+        print("自检失败：只有负向标签的维度判平局、两边都没挂标签时不该报错：")
+        for f in tie_neg_errors:
+            print("  %s: %s" % (f.code, f.msg))
+    if not EXPECTED_WARN_ONLY <= tie_neg_codes:
+        ok = False
+        print("自检失败：只有负向标签的维度判平局、两边都没挂标签时应当给出警告：%s"
+              % ", ".join(sorted(EXPECTED_WARN_ONLY - tie_neg_codes)))
+
     if ok:
         print("自检通过：正例 0 错 0 警（四种 D0 形态）；反例命中 %d 类错误（%s）；"
               "新规则反例命中 %d 类（%s）；去 AI 味反例命中 %d 类（%s）；"
               "判断标准反例命中 %d 类（%s）与 %d 类（%s）；"
               "平局留空标签栏正例只出 %d 类警告（%s）；"
               "自查六条反例命中 %d 类（%s）；"
-              "答题卡正例 0 错 0 警，反例命中 %d 类（%s）、%d 类（%s）与 %d 类（%s）"
+              "答题卡正例 0 错 0 警，反例命中 %d 类（%s）、%d 类（%s）与 %d 类（%s）；"
+              "答题卡逐条规则 %d 条各拦得住、正例不误伤"
               % (len(codes), ", ".join(sorted(codes)),
                  len(codes2), ", ".join(sorted(codes2)),
                  len(codes3), ", ".join(sorted(codes3)),
@@ -2108,7 +2409,8 @@ def selftest():
                  len(codes7), ", ".join(sorted(codes7)),
                  len(card_codes), ", ".join(sorted(card_codes)),
                  len(card_codes4), ", ".join(sorted(card_codes4)),
-                 len(card_codes5), ", ".join(sorted(card_codes5))))
+                 len(card_codes5), ", ".join(sorted(card_codes5)),
+                 len(CARD_RULE_BAD)))
     return 0 if ok else 1
 
 
